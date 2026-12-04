@@ -373,6 +373,7 @@ Docker setup, and Traefik routing.
 | Recipe | Description |
 |--------|-------------|
 | laravel | PHP Laravel with Nginx, PHP-FPM, queues, Vite |
+| laravel-rust | Laravel for Rust (Axum, Inertia + React) scaffolded by `laravel new --rust` |
 | nuxt | Nuxt app scaffolded by nuxi init, Nitro server |
 | astro | Astro static site with Vue components |
 | rust-api | Rust Axum API with hexagonal architecture |

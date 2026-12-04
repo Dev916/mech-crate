@@ -216,6 +216,7 @@ fn recipe_files_layer_on_top_of_the_scaffolded_app() {
         ("astro", "docs", "apps/docs/src/pages/api/health.ts"),
         ("nuxt", "site", "apps/site/server/api/health.get.ts"),
         ("zola", "blog", "apps/blog/config.toml"),
+        ("laravel-rust", "web", "apps/web/vite.config.mx.ts"),
     ] {
         let (project, _) = install_into_tempdir(recipe, service, &HashMap::new());
         assert!(
@@ -369,6 +370,7 @@ fn omitting_domain_yields_a_real_host_rule_not_a_placeholder() {
         ("nuxt", "site"),
         ("astro", "docs"),
         ("laravel", "web"),
+        ("laravel-rust", "web"),
         ("zola", "blog"),
     ] {
         let (project, _) = install_into_tempdir(recipe, service, &HashMap::new());
@@ -1511,5 +1513,251 @@ fn every_declared_post_install_step_takes_effect() {
         failures.is_empty(),
         "declared post_install steps that silently did nothing:\n{}",
         failures.join("\n")
+    );
+}
+
+// ── laravel-rust (bd:mech-crate-het) ─────────────────────────────────────────
+
+/// The Laravel for Rust dev container runs Vite next to the app, and the page
+/// loads its scripts and its HMR websocket from wherever `public/hot` says Vite
+/// is. The recipe points that at a second router hostname instead of publishing
+/// 5173 on the host, so two stacks never fight over a port and the browser never
+/// dials `localhost:<port>`. Three pieces have to agree for that to work: the
+/// Vite router's Host rule, the origin handed to `vite.config.mx.ts`, and an
+/// explicit router-to-service binding (Traefik refuses to guess once a
+/// container declares two services).
+#[test]
+fn laravel_rust_routes_vite_through_the_router_not_a_host_port() {
+    let (project, _) = install_into_tempdir("laravel-rust", "web", &HashMap::new());
+    let read = |rel: &str| {
+        std::fs::read_to_string(project.path().join(rel))
+            .unwrap_or_else(|e| panic!("setup: laravel-rust ships {rel}: {e}"))
+    };
+    let base = read("docker/compose/web.yml");
+    let dev = read("docker/compose/web.dev.yml");
+
+    let vite_host = "${WEB_VITE_ROUTER_HOST:-vite.web.localhost}";
+    assert!(
+        dev.contains(&format!("-web-vite.rule=Host(`{vite_host}`)")),
+        "laravel-rust: dev override declares no Vite router on {vite_host}:\n{dev}"
+    );
+    assert!(
+        dev.contains(&format!("MX_VITE_ORIGIN=http://{vite_host}")),
+        "laravel-rust: MX_VITE_ORIGIN does not match the Vite router's host, so \
+         public/hot would point the browser somewhere the router does not serve:\n{dev}"
+    );
+    assert!(
+        dev.contains("-web-vite.loadbalancer.server.port=5173"),
+        "laravel-rust: the Vite router does not forward to 5173:\n{dev}"
+    );
+    for (file, text, router) in [
+        ("web.yml", &base, "${COMPOSE_PROJECT_NAME}-web"),
+        ("web.dev.yml", &dev, "${COMPOSE_PROJECT_NAME}-web-vite"),
+    ] {
+        assert!(
+            text.contains(&format!("traefik.http.routers.{router}.service={router}")),
+            "laravel-rust: {file} leaves router {router} without an explicit service; \
+             with two services on one container Traefik drops the router"
+        );
+    }
+    for port in ["5173", "8000"] {
+        assert!(
+            !dev.contains(&format!(":{port}\"")) && !base.contains(&format!(":{port}\"")),
+            "laravel-rust: container port {port} is published on the host; the \
+             router is the only way in"
+        );
+    }
+
+    let overlay = read("apps/web/vite.config.mx.ts");
+    assert!(
+        overlay.contains("process.env.MX_VITE_ORIGIN") && overlay.contains("./vite.config"),
+        "laravel-rust: vite.config.mx.ts must extend the scaffold's vite.config.ts \
+         and take its origin from MX_VITE_ORIGIN:\n{overlay}"
+    );
+}
+
+/// Both compose and `make build` build from the project root, and the scaffolded
+/// app carries the host's `target/` and `node_modules/` (hundreds of MB, built
+/// for the host's OS) plus a `.env` holding APP_KEY. A Dockerfile-scoped ignore
+/// file is what keeps all three out of the image.
+#[test]
+fn laravel_rust_ships_a_dockerfile_scoped_ignore_for_its_root_context() {
+    let (project, _) = install_into_tempdir("laravel-rust", "web", &HashMap::new());
+    let root = project.path();
+
+    let compose = std::fs::read_to_string(root.join("docker/compose/web.yml"))
+        .expect("setup: laravel-rust ships docker/compose/<svc>.yml");
+    assert!(
+        compose.contains("context: ../..")
+            && compose.contains("dockerfile: docker/dockerfiles/web/app"),
+        "laravel-rust: expected a project-root build context:\n{compose}"
+    );
+
+    // BuildKit only honours `<Dockerfile name>.dockerignore` beside the Dockerfile.
+    let ignore = std::fs::read_to_string(root.join("docker/dockerfiles/web/app.dockerignore"))
+        .expect("laravel-rust: docker/dockerfiles/web/app.dockerignore was not installed");
+    for needed in [
+        "apps/web/target",
+        "apps/web/node_modules",
+        "apps/web/.env",
+        "!apps/web/.env.example",
+    ] {
+        assert!(
+            ignore.lines().any(|l| l.trim() == needed),
+            "laravel-rust: app.dockerignore does not carry `{needed}`:\n{ignore}"
+        );
+    }
+}
+
+/// The recipe's real `init_cmd`, expanded for service `web`.
+fn laravel_rust_default_init_cmd() -> String {
+    let rj = recipes_root().join("laravel-rust/recipe.json");
+    let json: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&rj).expect("setup: read laravel-rust/recipe.json"),
+    )
+    .expect("setup: laravel-rust/recipe.json is JSON");
+    json["options"]["init_cmd"]["default"]
+        .as_str()
+        .expect("setup: laravel-rust declares options.init_cmd.default")
+        .replace("{{SERVICE_NAME}}", "web")
+}
+
+/// Run the default `init_cmd` the way the installer does (`sh -c`, from
+/// `apps/`), against a fake `$HOME/.laravel/bin/laravel` whose body is `script`
+/// (or no CLI at all). PATH is cut down to the system directories so a real
+/// Laravel CLI on the developer's machine cannot answer instead.
+fn run_laravel_rust_init_cmd(fake_cli: Option<&str>) -> (tempfile::TempDir, std::process::Output) {
+    let sandbox = tempfile::tempdir().expect("setup: tempdir");
+    let apps = sandbox.path().join("apps");
+    std::fs::create_dir_all(&apps).unwrap();
+    let home = sandbox.path().join("home");
+    std::fs::create_dir_all(home.join(".laravel/bin")).unwrap();
+
+    if let Some(script) = fake_cli {
+        use std::os::unix::fs::PermissionsExt;
+        let cli = home.join(".laravel/bin/laravel");
+        std::fs::write(&cli, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let output = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(laravel_rust_default_init_cmd())
+        .current_dir(&apps)
+        .env("HOME", &home)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("setup: run sh");
+    (sandbox, output)
+}
+
+/// `laravel new` downloads the app, installs npm dependencies, writes `.env`
+/// with a fresh APP_KEY, and only then compiles the app on the host, which
+/// needs host Rust 1.99+. On a machine whose default toolchain is older the
+/// compile fails and the CLI exits non-zero with a complete app on disk
+/// (observed with rustc 1.93 on 2026-12-04). The dev container has its own
+/// toolchain, so that outcome must not abort `mx add`.
+#[test]
+fn laravel_rust_scaffold_survives_a_failed_host_compile() {
+    let (sandbox, output) = run_laravel_rust_init_cmd(Some(
+        "mkdir -p \"$2\" && : > \"$2/Cargo.toml\" && : > \"$2/.env\"\n\
+         echo 'error: rustc 1.93.0 is not supported' >&2\nexit 1",
+    ));
+    assert!(
+        output.status.success(),
+        "a scaffold that landed the app but failed its host compile aborted the \
+         install: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("warning:"),
+        "the tolerated compile failure was swallowed without a warning"
+    );
+    assert!(sandbox.path().join("apps/web/Cargo.toml").is_file());
+}
+
+/// The tolerance is narrow: a CLI that failed before the app tree landed is
+/// still a failed scaffold, and a missing CLI says how to install it.
+#[test]
+fn laravel_rust_scaffold_still_fails_when_no_app_landed() {
+    let (_sandbox, output) = run_laravel_rust_init_cmd(Some("echo 'network down' >&2\nexit 1"));
+    assert!(
+        !output.status.success(),
+        "a scaffold that wrote no app was reported as a success"
+    );
+
+    let (_sandbox, output) = run_laravel_rust_init_cmd(None);
+    assert_eq!(
+        output.status.code(),
+        Some(127),
+        "a missing Laravel CLI should stop the install with 127"
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("https://laravel.com/install.sh"),
+        "a missing Laravel CLI should name the installer:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// The framework binds 127.0.0.1 unless told otherwise, which answers the
+/// in-container healthcheck and nothing else, and its migrations never run on
+/// their own. Pin the container wiring that makes the image serve at all.
+#[test]
+fn laravel_rust_container_listens_on_every_interface_and_migrates_first() {
+    let (project, _) = install_into_tempdir("laravel-rust", "web", &HashMap::new());
+    let root = project.path();
+
+    let env = std::fs::read_to_string(root.join("docker/.config/.env.web"))
+        .expect("setup: laravel-rust ships docker/.config/.env.<svc>");
+    for needed in [
+        "SERVER_HOST=0.0.0.0",
+        "SERVER_PORT=8000",
+        "DB_CONNECTION=postgres",
+    ] {
+        assert!(
+            env.lines().any(|l| l.trim() == needed),
+            "laravel-rust: .env.web does not set {needed}:\n{env}"
+        );
+    }
+    assert!(
+        env.lines()
+            .any(|l| l.starts_with("DATABASE_URL=postgres://${DB_USER}:${DB_PASSWORD}@")),
+        "laravel-rust: DATABASE_URL must derive from the generated credentials:\n{env}"
+    );
+
+    let dockerfile = std::fs::read_to_string(root.join("docker/dockerfiles/web/app"))
+        .expect("setup: laravel-rust ships docker/dockerfiles/<svc>/app");
+    // Stage bodies keyed by the stage's own name (`FROM <base> AS <name>`).
+    let mut stages: HashMap<String, String> = HashMap::new();
+    let mut current: Option<String> = None;
+    for line in dockerfile.lines() {
+        if line.starts_with("FROM ") {
+            current = line.split_whitespace().last().map(str::to_string);
+        } else if let Some(name) = &current {
+            let body = stages.entry(name.clone()).or_default();
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    let production = stages
+        .get("production")
+        .expect("laravel-rust: no production stage");
+    assert!(
+        production.contains("app migrate --force") && production.contains("exec app \"$@\""),
+        "laravel-rust: the production entrypoint must migrate, then exec the binary:\n{production}"
+    );
+    assert!(
+        production.contains("USER app"),
+        "laravel-rust: the production stage must not run as root"
+    );
+    let development = stages
+        .get("development")
+        .expect("laravel-rust: no development stage");
+    assert!(
+        development.contains("cargo run -- migrate --force")
+            && development.contains("vp dev --config vite.config.mx.ts"),
+        "laravel-rust: the dev entrypoint must migrate and start Vite with the mx \
+         overrides:\n{development}"
     );
 }

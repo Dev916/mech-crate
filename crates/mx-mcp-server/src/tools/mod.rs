@@ -208,6 +208,7 @@ Recipes are pre-packaged stack components that include:
 
 Available recipes typically include:
 - laravel: PHP Laravel with Nginx, PHP-FPM, queues
+- laravel-rust: Laravel for Rust (Axum, Inertia + React) scaffolded by `laravel new --rust`
 - nuxt: Nuxt app scaffolded by nuxi init (recipe adds infra + health endpoint)
 - astro: Astro static sites with Vue components
 - rust-api: Rust Axum API with hexagonal architecture
@@ -471,7 +472,7 @@ IMPORTANT: Must be run from within a MechCrate project."#.to_string(),
                             },
                             "recipe": {
                                 "type": "string",
-                                "description": "Recipe to use: laravel, nuxt, rust-api, rust-leptos, astro, zola, etc."
+                                "description": "Recipe to use: laravel, laravel-rust, nuxt, rust-api, rust-leptos, astro, zola, etc."
                             },
                             "domain": {
                                 "type": "string",

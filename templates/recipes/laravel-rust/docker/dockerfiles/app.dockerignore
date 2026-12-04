@@ -1,0 +1,26 @@
+# Build-context filter for docker/dockerfiles/{{SERVICE_NAME}}/app.
+# BuildKit reads `<Dockerfile name>.dockerignore` next to the Dockerfile, so this
+# applies to this service's builds only. Patterns are relative to the build
+# context, which is the project root.
+
+# Everything except this app
+*
+!apps/{{SERVICE_NAME}}
+
+# Host build output: compiled for the host's OS, and large
+apps/{{SERVICE_NAME}}/target
+apps/{{SERVICE_NAME}}/node_modules
+apps/{{SERVICE_NAME}}/.vite
+
+# Rebuilt inside the image
+apps/{{SERVICE_NAME}}/public/build
+apps/{{SERVICE_NAME}}/public/hot
+apps/{{SERVICE_NAME}}/bootstrap/ssr
+
+# Local state that must not be baked into an image
+apps/{{SERVICE_NAME}}/.env
+apps/{{SERVICE_NAME}}/.env.*
+!apps/{{SERVICE_NAME}}/.env.example
+apps/{{SERVICE_NAME}}/.cargo/config.local.toml
+apps/{{SERVICE_NAME}}/storage
+apps/{{SERVICE_NAME}}/.git

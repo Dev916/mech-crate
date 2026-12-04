@@ -1,0 +1,112 @@
+{
+  "name": "laravel-rust",
+  "title": "Laravel for Rust",
+  "description": "Laravel for Rust app (Axum + Tokio, Inertia + React) scaffolded by the official `laravel new --rust`, wired into the mx stack with Postgres, Redis, a queue worker, Traefik routing and dev/prod Docker builds",
+  "version": "0.2",
+
+  "features": [
+    "App scaffolded by the Laravel CLI itself: the framework owns Cargo.toml, package.json and the app tree",
+    "Inertia v3 + React + TypeScript + Tailwind v4 + Vite Plus frontend (the scaffold's default starter)",
+    "PostgreSQL + Redis siblings, wired via DATABASE_URL / REDIS_URL",
+    "Queue worker: inside the dev container, its own service in production",
+    "Vite HMR through the mx router on its own hostname (no published host port)",
+    "Framework health route /up behind the container healthcheck",
+    "Dev/Prod Docker builds (cargo + nodemon rebuild loop in dev, single release binary on debian-slim in production)"
+  ],
+
+  "services": [
+    { "name": "<name>", "description": "Laravel for Rust HTTP server" },
+    { "name": "<name>-queue", "description": "Queue worker (production target; dev runs it inside the app container)" },
+    { "name": "db", "description": "PostgreSQL (shared)" },
+    { "name": "redis", "description": "Redis (shared)" }
+  ],
+
+  "options": {
+    "domain": {
+      "flag": "--domain",
+      "default": "{{SERVICE_NAME}}.localhost",
+      "description": "Custom domain for routing"
+    },
+    "rust": {
+      "flag": "--rust",
+      "default": "1.99",
+      "description": "Rust toolchain image tag (Laravel for Rust needs 1.99 or later)"
+    },
+    "node": {
+      "flag": "--node",
+      "default": "22",
+      "description": "Node.js major version for the frontend build and dev tooling"
+    },
+    "init_cmd": {
+      "flag": "--init-cmd",
+      "default": "export PATH=\"$HOME/.laravel/bin:$PATH\"; command -v laravel >/dev/null 2>&1 || { echo 'The Laravel CLI is not installed. Install it with: curl -fsSL https://laravel.com/install.sh | sh' >&2; exit 127; }; laravel new {{SERVICE_NAME}} --rust || { [ -f {{SERVICE_NAME}}/Cargo.toml ] && [ -f {{SERVICE_NAME}}/.env ] && echo 'warning: laravel new downloaded the app but its host compile step failed (host Rust older than 1.99?). The dev container compiles the app itself, so the install continues.' >&2; }",
+      "description": "Command to scaffold the app (runs from ./apps; must be non-interactive and must create {{SERVICE_NAME}}/). The default needs the Laravel CLI (0.5 or later) and Node on the host; host Rust 1.99+ is only needed to run the app outside Docker"
+    },
+    "force_init": {
+      "flag": "--force-init",
+      "default": "false",
+      "description": "Re-run init_cmd by deleting apps/{{SERVICE_NAME}} first (DANGEROUS). Set with `mx add <name> --recipe laravel-rust --opt force_init=true`"
+    }
+  },
+
+  "placeholders": {
+    "SERVICE_NAME": { "source": "name" },
+    "SERVICE_SLUG": { "source": "name", "transform": "slug" },
+    "SERVICE_UPPER": { "source": "name", "transform": "upper" },
+    "DOMAIN": { "source": "option:domain" },
+    "RUST_VERSION": { "source": "option:rust" },
+    "NODE_VERSION": { "source": "option:node" },
+    "INIT_CMD": { "source": "option:init_cmd" }
+  },
+
+  "init_app": {
+    "cwd": "apps",
+    "target_dir": "apps/{{SERVICE_NAME}}",
+    "skip_if_exists": true,
+    "command": "{{INIT_CMD}}"
+  },
+
+  "directories": [
+    "docker/compose",
+    "docker/dockerfiles/{{SERVICE_NAME}}",
+    "docker/.config"
+  ],
+
+  "templates": [
+    { "from": "app/vite.config.mx.ts", "to": "apps/{{SERVICE_NAME}}/vite.config.mx.ts" },
+    { "from": "README.md", "to": "apps/{{SERVICE_NAME}}/MECHCRATE.md" },
+    { "from": "common://docker/compose/db.yml", "to": "docker/compose/db.yml" },
+    { "from": "common://docker/compose/db.dev.yml", "to": "docker/compose/db.dev.yml" },
+    { "from": "common://docker/compose/redis.yml", "to": "docker/compose/redis.yml" },
+    { "from": "common://docker/compose/redis.dev.yml", "to": "docker/compose/redis.dev.yml" },
+    { "from": "docker/compose/service.yml", "to": "docker/compose/{{SERVICE_NAME}}.yml" },
+    { "from": "docker/compose/service.dev.yml", "to": "docker/compose/{{SERVICE_NAME}}.dev.yml" },
+    { "from": "docker/dockerfiles/app.Dockerfile", "to": "docker/dockerfiles/{{SERVICE_NAME}}/app" },
+    { "from": "docker/dockerfiles/app.dockerignore", "to": "docker/dockerfiles/{{SERVICE_NAME}}/app.dockerignore" },
+    { "from": "config/env.service", "to": "docker/.config/.env.{{SERVICE_NAME}}" },
+    { "from": "common://docker/config/env.db", "to": "docker/.config/.env.db" },
+    { "from": "common://docker/config/env.redis", "to": "docker/.config/.env.redis" }
+  ],
+
+  "next_steps": [
+    "make dev s={{SERVICE_NAME}}",
+    "# first boot compiles the app inside the container (a few minutes); follow it with",
+    "make logs s={{SERVICE_NAME}}",
+    "# then open http://{{DOMAIN}}  (health: http://{{DOMAIN}}/up)",
+    "# Or run it on the host, outside Docker",
+    "cd apps/{{SERVICE_NAME}} && laravel migrate && laravel dev"
+  ],
+
+  "notes": [
+    "Laravel for Rust is in beta (laravel-rust 0.x): releases before 1.0 may break APIs and configuration",
+    "`laravel new --rust` owns the app: Cargo.toml, package.json, vite.config.ts, src/ and resources/ are the scaffolder's, not this recipe's",
+    "This recipe installs infra (compose, Dockerfile, env) plus two app files: vite.config.mx.ts (dev-container Vite overrides) and MECHCRATE.md (this stack's notes)",
+    "The scaffolder needs the Laravel CLI and Node 22/24 on the host: curl -fsSL https://laravel.com/install.sh | sh",
+    "`laravel new` also compiles the app on the host, which needs Rust 1.99+. If that step fails after the app was downloaded, the install carries on: the dev container has its own toolchain. Only running the app outside Docker needs host Rust 1.99+",
+    "Vite's dev server is routed at http://vite.{{DOMAIN}} by the mx router; nothing is published on a host port",
+    "Migrations are forward-only and never run at app start on their own: the dev entrypoint and the production entrypoint run `migrate --force` first (set RUN_MIGRATIONS=false to opt out in production)",
+    "The production target needs APP_KEY in docker/.config/.env.secrets: add an empty `APP_KEY=` line and run `make init` to have one generated",
+    "Behind a TLS-terminating proxy, add `middleware.trust_proxies([...])` in src/app.rs so generated URLs use https://",
+    "Re-scaffold an app from scratch with `mx add <name> --recipe laravel-rust --opt force_init=true` (deletes apps/<name> first)"
+  ]
+}
