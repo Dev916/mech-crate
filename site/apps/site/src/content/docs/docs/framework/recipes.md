@@ -20,9 +20,9 @@ mx add api --recipe rust-api --domain api.localhost  # apply it
 
 | Recipe | Version | Apply | What it carries |
 |---|---|---|---|
-| `astro` | 2.0 | ✅ | Astro 5 with Vue 3 islands, SSR, shadcn-vue, PrimeVue, global state, Cloudflare deployment. Brings `db` and `redis`. |
+| `astro` | 2.1 | ✅ | Astro 5 with Vue 3 islands, SSR, shadcn-vue, PrimeVue, global state, Cloudflare deployment. Brings `db` and `redis`. |
 | `laravel` | 12.0 | ✅ | Laravel 12 + Octane (Swoole), Filament admin, Inertia.js SSR. Brings a worker, a scheduler, `db` and `redis`. |
-| `laravel-rust` | 0.2 | ✅ | Laravel for Rust (Axum + Tokio, Inertia + React) scaffolded by `laravel new --rust`. Brings a queue worker, `db` and `redis`; Vite HMR is routed on its own hostname. |
+| `laravel-rust` | 0.3 | ✅ | Laravel for Rust (Axum + Tokio, Inertia + React) scaffolded by `laravel new --rust`. Brings a queue worker, `db` and `redis`; Vite hot reload is routed on its own hostname. Opt-in: scheduler, Inertia SSR, Reverb websockets, S3 object storage. |
 | `nuxt` | 4.0 | ✅ | A Nuxt app scaffolded by `nuxi init`, with the Nitro server and a dependency-free `/api/health`. Standalone. |
 | `rust-api` | 1.0 | ✅ | Actix-web + SQLx, hexagonal architecture. Brings `db` and `redis`. |
 | `rust-leptos` | 1.0 | ✅ | Leptos SSR on Actix-web with shadcn-ui, actor model, Postgres and Redis. |
@@ -80,6 +80,48 @@ generation point every recipe shares: `make init` runs it, `make dev` runs
 `make init`, and it fills only what is still empty or still a placeholder. See
 [Compose &amp; env conventions](/docs/framework/compose-env/#the-three-env-layers).
 
+## Optional features: `--with` and prompts
+
+A recipe can ship features that are off unless you ask for them. `laravel-rust`
+has four:
+
+```bash
+mx add web --recipe laravel-rust --with scheduler,ssr,reverb,storage
+```
+
+| Feature | What you get |
+|---|---|
+| `scheduler` | The task scheduler (`schedule:work`): a process in the dev container, its own service in production |
+| `ssr` | Inertia server-side rendering: Vite renders in development, the production image builds the SSR bundle and runs it beside the binary |
+| `reverb` | The Reverb WebSocket server for broadcasting, routed at `ws.<domain>` |
+| `storage` | S3 object storage on a local emulator, routed at `storage.<domain>`, as the app's default disk |
+
+`--with a,b` is shorthand for `--opt a=true --opt b=true`, and a name the
+recipe does not declare is an error rather than a silent no-op. Run `mx add` on
+a terminal without the flag and it asks about each feature instead.
+`--no-prompt` skips the questions; so does any non-interactive caller (a pipe,
+CI, an agent through the MCP server), which gets the defaults.
+
+To add a feature to a service that already exists, run the same `mx add` again
+with the full set you want. The app is left alone (the scaffolder is skipped)
+and the infrastructure files are rewritten for the new set.
+
+Features that need a credential declare it. The install adds the key, empty,
+to `docker/.config/.env.secrets`, and `make init` generates the value the next
+time `make dev`, `make up` or `make prod` runs. That is also how `laravel-rust`
+gets its `APP_KEY` with no manual step.
+
+:::note[What was measured]
+On 2026-12-04 a scratch project was installed with all four features and run
+both ways. In development and in production: pages arrived server-rendered, a
+WebSocket handshake through `ws.<domain>` returned `101`, and a route that
+wrote a file to the default disk read it back from the bucket. `make prod`
+straight after `make dev` rebuilt and started the app, queue worker,
+scheduler, Reverb and storage in 1 minute 48 seconds. The production image is
+169 MB without SSR and 417 MB with it, because SSR needs Node beside the
+binary.
+:::
+
 ## Re-scaffolding: `force_init`
 
 `astro`, `laravel-rust`, `nuxt` and `zola` run a framework initializer, and by default a second
@@ -118,12 +160,32 @@ framework config and the app tree, and the recipe ships only
 run `npm ci` only when one exists and `npm install` otherwise.
 :::
 
+:::note[The same division inside a Laravel for Rust service]
+`laravel new --rust` owns the app: `Cargo.toml`, `package.json`,
+`vite.config.ts`, `src/` and `resources/`. The recipe owns the infrastructure
+plus two app files: `MECHCRATE.md` with the stack's notes, and
+`vite.config.mx.ts`, which imports the app's own Vite config and changes only
+where Vite listens and where the browser finds it. That second file is what
+lets hot reload travel through the router on `vite.<domain>` instead of a
+published `localhost:5173`.
+
+The Laravel CLI compiles the new app on your machine as its last step, which
+needs Rust 1.99 or later. If only that step fails, the install continues: the
+app is already on disk and the dev container carries its own toolchain.
+
+The framework is in beta, and its API documentation ships inside the crate at
+the exact version an app depends on. The corpus has the operational detail:
+
+**→ [Laravel for Rust on the mx stack](/docs/corpus/architecture/laravel-rust-on-mx/)**
+:::
+
 ## What `mx add` actually does
 
 `mx add` reads the recipe manifest and works through it in order:
 
-1. **Options**: defaults from the manifest, overridden by `--domain` and any
-   `--opt key=value`. `mx recipes info <name>` lists what a recipe accepts;
+1. **Options**: defaults from the manifest, overridden by `--domain`, any
+   `--opt key=value` and any `--with feature`. On a terminal, options the
+   recipe marks with a prompt and that you did not pass are asked for. `mx recipes info <name>` lists what a recipe accepts;
    `rust-api`, for example, takes `rust`, `port` and `domain`.
 2. **Placeholders**: `{{SERVICE_NAME}}`, the port, the domain and the rest are
    substituted through every template.
@@ -140,7 +202,11 @@ run `npm ci` only when one exists and `npm install` otherwise.
    `docker/.config/.env.<service>`.
 6. **Router labels**: the `Host()` rule for your `--domain` and the
    `devmesh-traefik` wiring.
-7. **Post-install**: anything the recipe declares, such as generating secrets.
+7. **Post-install**: anything the recipe declares: renames, `.gitignore`
+   entries, commands, and the secret keys it needs generated.
+
+Templates and post-install steps can be conditional on an option, which is how
+an optional feature installs nothing at all when it is off.
 
 Recipes that need backing services also drop `db.yml` / `redis.yml` in, once.
 
@@ -160,7 +226,10 @@ system fit together:
 
 Recipes are directories of templates plus a `recipe.json` manifest that declares
 options, placeholders, directories, templates, an optional `init_app` command and
-optional post-install steps. The full authoring guide (manifest schema,
+optional post-install steps. Optional features are built from four small
+pieces: an option with a `prompt`, a `condition` on a template mapping,
+`# mx:if NAME` / `# mx:endif` blocks inside a template file, and
+`post_install.secrets`. The full authoring guide (manifest schema,
 placeholder rules, the conformance tests a recipe has to pass) is in the corpus:
 
 **→ [Recipe Authoring Guide](/docs/corpus/process/recipe-authoring-guide/)**

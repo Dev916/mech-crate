@@ -54,6 +54,14 @@ than a port. Omit it and the recipe defaults to `<service>.localhost`. Extra
 recipe options go through `--opt key=value`. `mx recipes info` lists which ones
 a recipe accepts.
 
+Some recipes carry optional features that are off by default. Switch them on
+with `--with`, or answer the questions `mx add` asks when it runs on a
+terminal (`--no-prompt` takes the defaults):
+
+```bash
+mx add web --recipe laravel-rust --with scheduler,storage
+```
+
 Recipes that also declare backing services (Postgres, Redis) drop their compose
 files in at the same time, so `docker/compose/` grows `db.yml` and `redis.yml`
 on the first `mx add` that needs them.
@@ -61,14 +69,14 @@ on the first `mx add` that needs them.
 :::note[What lands, and what you still run]
 `mx add` gives you the operational layer (compose, dockerfile, env, routing) plus
 a source tree with the recipe's structure and a health endpoint. Where a recipe
-declares a framework initializer, `mx add` runs it: `astro`, `nuxt` and `zola`
-call their own starter and print `Scaffolded with: <command>`, so the app arrives
+declares a framework initializer, `mx add` runs it: `astro`, `laravel-rust`,
+`nuxt` and `zola` call their own starter and print `Scaffolded with: <command>`, so the app arrives
 as the framework would have made it with mx's wiring layered on top. You still run
 the dependency install (`npm install`, `cargo build`, `composer install`) the
 first time. Each recipe prints its exact next steps when it finishes.
 
 A second `mx add` over a service that already has an app skips the scaffolder and
-says so. To start that app over from the framework's own starter, the three
+says so. To start that app over from the framework's own starter, the
 recipes with an initializer accept `--opt force_init=true`, which **deletes**
 `apps/<service>/` and re-runs the initializer before mx's wiring is layered back
 on. It is destructive by design; anything you wrote in that directory goes with
@@ -121,6 +129,19 @@ rather than quietly taking the first name.
 `make dev` stops the existing services first, so it is also the "restart into a
 clean state" command. `make up` is the same thing without the dev overrides:
 the baseline compose files alone, which is what ships.
+
+To switch a project you have been developing into production mode, use
+`make prod` rather than `make up`:
+
+```bash
+make prod s=api         # take the stack down, rebuild the production target, start it
+```
+
+`make up` starts whatever image is already tagged, and the dev and production
+targets of a service share a tag, so straight after `make dev` it runs the
+development image again. `make prod` rebuilds, drops the dev override, and
+starts every service the selected compose files define, which brings a
+recipe's sidecars (a queue worker, a scheduler) up with the app.
 
 Then:
 
