@@ -432,6 +432,24 @@ jobs:
               --body "Automated bump to [${TAG}](https://github.com/${RELEASES_REPO}/releases/tag/${TAG}), rendered by scripts/homebrew/render-formula.sh from the release checksum sidecars."
           fi
 
+  # mechcrate.dev builds its releases page and its "Current release" line from
+  # the published releases, so publishing is the moment the site goes stale.
+  # Re-run the site workflow on main; it rebuilds from the feed and deploys.
+  # (A workflow_dispatch sent with GITHUB_TOKEN does start a run; it is one of
+  # the two events exempt from the "no recursive workflows" rule.)
+  site-refresh:
+    name: refresh mechcrate.dev
+    needs: [resolve-version, publish]
+    if: ${{ !contains(needs.resolve-version.outputs.version, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Dispatch the site workflow on main
+        run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main
+
 # ─────────────────────────────────────────────────────────────────────────────
 # NOTE: every job added above must keep `test` in its `needs:` (directly, or
 # transitively through `create-draft`) — that is the release gate.
