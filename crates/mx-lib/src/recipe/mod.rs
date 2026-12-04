@@ -9,5 +9,5 @@ pub mod validate;
 pub use installer::{InitAppOutcome, InstallResult, RecipeInstaller};
 pub use parser::{
     ChmodAction, CreateFile, FileMapping, InitApp, PlaceholderDef, PostInstall, PostInstallAction,
-    Recipe, RecipeOption, RecipeService, RenameAction, RunAction,
+    Recipe, RecipeOption, RecipeService, RenameAction, RunAction, SecretKey,
 };

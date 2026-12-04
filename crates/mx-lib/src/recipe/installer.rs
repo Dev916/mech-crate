@@ -281,6 +281,14 @@ impl RecipeInstaller {
         placeholders: &HashMap<String, String>,
         result: &mut InstallResult,
     ) -> Result<()> {
+        // A mapping with a condition installs only when the condition holds,
+        // which is how a recipe ships files for a feature that is off by default.
+        if let Some(condition) = &mapping.condition {
+            if !crate::template::condition_holds(condition, placeholders) {
+                return Ok(());
+            }
+        }
+
         let from_path = self.resolve_template_source(recipe_dir, &mapping.from)?;
         let to_template = self.interpolate(&mapping.to, placeholders)?;
         let to_path = project_root.join(&to_template);
@@ -392,8 +400,10 @@ impl RecipeInstaller {
             let bytes = std::fs::read(from)?;
             match std::str::from_utf8(&bytes) {
                 Ok(content) => {
-                    // Process as template
-                    let processed = self.interpolate(content, placeholders)?;
+                    // Drop the `# mx:if` blocks that are switched off, then
+                    // substitute the placeholders in what remains.
+                    let content = crate::template::apply_conditionals(content, placeholders);
+                    let processed = self.interpolate(&content, placeholders)?;
                     std::fs::write(to, processed)?;
                 }
                 Err(_) => {
@@ -487,6 +497,11 @@ impl RecipeInstaller {
 
         // Run commands
         for run in &post_install.run {
+            if let Some(condition) = &run.condition {
+                if !crate::template::condition_holds(condition, placeholders) {
+                    continue;
+                }
+            }
             let command = self.interpolate(&run.command, placeholders)?;
             let cwd = if let Some(cwd_template) = &run.cwd {
                 project_root.join(self.interpolate(cwd_template, placeholders)?)
@@ -504,6 +519,20 @@ impl RecipeInstaller {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 tracing::warn!("Post-install command failed: {}", stderr);
             }
+        }
+
+        // Make sure the secrets file carries the keys this recipe needs. They
+        // are appended EMPTY: scripts/generate-secrets.sh treats an empty
+        // credential as unset and fills it on the next `make init`, which every
+        // `make dev` / `make up` / `make prod` runs first.
+        for secret in &post_install.secrets {
+            if let Some(condition) = &secret.condition {
+                if !crate::template::condition_holds(condition, placeholders) {
+                    continue;
+                }
+            }
+            let key = self.interpolate(&secret.key, placeholders)?;
+            ensure_secret_key(project_root, &key)?;
         }
 
         // Update .gitignore
@@ -540,6 +569,43 @@ const FORCE_INIT_OPTION: &str = "force_init";
 ///
 /// Option values arrive as strings (from `recipe.json` defaults or `--opt k=v`),
 /// so the usual spellings a human would type all have to mean the same thing.
+/// Append `KEY=` to the project's secrets template, and to the live secrets
+/// file when there is one, unless the key is already declared there.
+///
+/// The template is created when missing so a recipe added before `make init`
+/// ever ran still ends up with the key: init copies the template into place.
+/// An existing value, set or not, is never touched.
+fn ensure_secret_key(project_root: &Path, key: &str) -> Result<()> {
+    let config = project_root.join("docker/.config");
+    let template = config.join(".env.secrets.template");
+    let live = config.join(".env.secrets");
+
+    for (path, create) in [(&template, true), (&live, false)] {
+        let mut content = match std::fs::read_to_string(path) {
+            Ok(content) => content,
+            Err(_) if create => {
+                std::fs::create_dir_all(&config)?;
+                String::from("# Secrets - DO NOT COMMIT THIS FILE\n")
+            }
+            Err(_) => continue,
+        };
+        let declared = content.lines().any(|line| {
+            line.split_once('=')
+                .is_some_and(|(name, _)| name.trim() == key)
+        });
+        if declared {
+            continue;
+        }
+        if !content.is_empty() && !content.ends_with('\n') {
+            content.push('\n');
+        }
+        content.push_str(key);
+        content.push_str("=\n");
+        std::fs::write(path, content)?;
+    }
+    Ok(())
+}
+
 fn option_is_true(value: &str) -> bool {
     matches!(
         value.trim().to_ascii_lowercase().as_str(),

@@ -331,6 +331,7 @@ make down
 │   ├── common.mk         # Shared helpers
 │   ├── dev.mk            # Development commands
 │   ├── up.mk             # Service management
+│   ├── prod.mk           # Build and run in production mode
 │   └── ...
 ├── scripts/              # Shell scripts
 │   ├── .bashrc           # Helper functions

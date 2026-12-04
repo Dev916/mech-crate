@@ -31,7 +31,7 @@ Options:
 |---|---|
 | `mx init` | Install templates to `~/.mech-crate`. `--force` to overwrite, `--update` to refresh templates and keep config |
 | `mx new <NAME>` | Create a project. `--with <SERVICE>` (repeatable), `--infra <PROVIDER>`, `--no-prompt` |
-| `mx add <NAME>` | Add a service. `--recipe <RECIPE>`, `--domain <DOMAIN>`, `--opt <KEY=VALUE>` |
+| `mx add <NAME>` | Add a service. `--recipe <RECIPE>`, `--domain <DOMAIN>`, `--opt <KEY=VALUE>`, `--with <FEATURE,...>` (switch on a recipe's optional features), `--no-prompt` (never ask about recipe options) |
 | `mx recipes list` \| `ls` | List available recipes |
 | `mx recipes info <NAME>` | Recipe description, features, options, services |
 | `mx recipes apply <NAME>` | Apply a recipe to the current project |
@@ -160,6 +160,7 @@ anywhere in a list fails and names it.
 | `make ps` | List running services |
 | `make dev` | Start services in dev mode (`s="[service ...]"` for a subset) |
 | `make up` | Start services in production mode (`s="[service ...]"` for a subset) |
+| `make prod` | Build and run in production mode (`s="[service ...]"` for a subset) |
 | `make down` | Stop and remove services (`s="[service ...]"` for a subset) |
 | `make stop` | Stop services without removing (`s="[service ...]"` for a subset) |
 | `make start` | Resume services from saved state |

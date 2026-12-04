@@ -67,7 +67,8 @@ recipes/
   "post_install": {
     "rename": [{ "from": "...", "to": "..." }],
     "chmod": [{ "path": "...", "mode": "+x" }],
-    "gitkeep": ["apps/{{SERVICE_NAME}}/storage"]
+    "gitkeep": ["apps/{{SERVICE_NAME}}/storage"],
+    "secrets": [{ "key": "APP_KEY" }]
   },
   
   "next_steps": [
@@ -94,7 +95,7 @@ Use `{{PLACEHOLDER}}` in any template file:
 - `slug` - lowercase, alphanumeric + hyphens
 - `upper` - uppercase, underscores for non-alphanumeric
 - `rust_crate` - lowercase, underscores (valid Rust crate name)
-- `ssr_bool` - "spa" → "false", else "true"
+- `ssr_bool` - `ssr`, `true`, `yes`, `on`, `1` → "true"; anything else → "false" (use it for any yes/no option)
 
 ## Available Recipes
 

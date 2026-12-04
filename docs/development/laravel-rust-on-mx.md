@@ -9,7 +9,7 @@ use_cases:
   - running Laravel for Rust in Docker (dev rebuild loop, Vite HMR behind a reverse proxy, production image)
   - deploying a Laravel for Rust binary (what ships beside it, migrations, queue worker, trusted hosts and proxies)
   - finding the version-matched framework documentation instead of guessing APIs from Laravel PHP
-summary: "State as of 2026-12-04 for laravel-rust 0.2.0 (beta) and Laravel CLI 0.5.0. Laravel for Rust is a full-stack framework on Axum and Tokio with an Inertia + React starter; it compiles to one binary that also runs console commands. The mx `laravel-rust` recipe scaffolds it with the official CLI and layers Docker, compose, env and router wiring on top. Everything in the 'verified' sections was run end to end: scaffold, dev stack through the mx router with hot reload, app test suite, and a 169 MB production image with a queue worker."
+summary: "State as of 2026-12-04 for laravel-rust 0.2.0 (beta) and Laravel CLI 0.5.0. Laravel for Rust is a full-stack framework on Axum and Tokio with an Inertia + React starter; it compiles to one binary that also runs console commands. The mx `laravel-rust` recipe scaffolds it with the official CLI and layers Docker, compose, env and router wiring on top. Scheduler, Inertia SSR, Reverb websockets and S3 object storage are opt-in at `mx add` (`--with ...` or prompts). Everything in the 'verified' sections was run end to end: scaffold, dev stack through the mx router with hot reload, app test suite, `make prod`, and all four optional features in both dev and production."
 provenance: researched
 researched: 2026-12-04
 sources:
@@ -122,8 +122,38 @@ it. It writes exactly two files into the app.
 | `docker/compose/{db,redis}*.yml` | shared Postgres and Redis |
 | `docker/.config/.env.<svc>` | container environment |
 
-Options: `--domain` (default `<svc>.localhost`), `--rust` (image tag, default
-`1.99`), `--node` (default `22`), `--opt init_cmd=...`, `--opt force_init=true`.
+Options: `--domain` (default `<svc>.localhost`), `--opt rust=<tag>` (default
+`1.99`), `--opt node=<major>` (default `22`), `--opt init_cmd=...`,
+`--opt force_init=true`.
+
+### Optional features
+
+Four features are off by default and chosen at install time:
+
+```bash
+mx add web --recipe laravel-rust --with scheduler,ssr,reverb,storage
+```
+
+`--with a,b` is shorthand for `--opt a=true --opt b=true`. On a terminal
+`mx add` asks about each one; `--no-prompt`, a pipe, CI and agents get the
+defaults. Re-running the command with a different set rewrites the infra files
+and keeps the app.
+
+| Feature | What it adds | Dev | Production |
+|---|---|---|---|
+| `scheduler` | `schedule:work` | a fourth process in the app container | `<svc>-scheduler` service |
+| `ssr` | Inertia server-side rendering (`INERTIA_SSR=true`) | Vite renders on demand | image builds `npm run build:ssr` and runs `node bootstrap/ssr/app.js` beside the binary |
+| `reverb` | Reverb WebSocket server, `reverb` Cargo feature, `BROADCAST_CONNECTION=reverb`, router host `ws.<domain>` | a process in the app container | `<svc>-reverb` service |
+| `storage` | S3 emulator (`floci/floci`, the image the mx AWS lane uses), bucket bootstrap, `s3` Cargo feature, `FILESYSTEM_DISK=s3`, router host `storage.<domain>` | `storage` service | same service |
+
+The install also declares `APP_KEY` (and the Reverb secret) in
+`docker/.config/.env.secrets`; `make init`, which `make dev`, `make up` and
+`make prod` run first, generates the values. No manual key step remains.
+
+The mechanism is general and documented in `RECIPE_AUTHORING_GUIDE.md`:
+options with a `prompt`, `condition` on template mappings and post-install
+commands, `# mx:if NAME` / `# mx:endif` blocks inside template files, and
+`post_install.secrets`.
 
 Host prerequisites for the scaffold step: the Laravel CLI
 (`curl -fsSL https://laravel.com/install.sh | sh`, which installs to
@@ -141,7 +171,9 @@ source is bind-mounted, so the work happens at container start:
    or `package.json` is newer than the installed tree.
 2. `cargo run -- migrate --force`.
 3. The scaffold's own three processes under `concurrently`: `npm run dev:server`,
-   `npm run dev:queue`, and `npx vp dev --config vite.config.mx.ts`.
+   `npm run dev:queue`, and `npx vp dev --config vite.config.mx.ts`, plus
+   `schedule:work` and `reverb:start` under the same nodemon rebuild loop when
+   those features are on.
 
 Four pieces of state live in volumes, not in the bind mount: `node_modules`
 (native binaries differ per OS), `target/`, `$CARGO_HOME/build` (the scaffold's
@@ -174,6 +206,21 @@ production debian:bookworm-slim       binary + public/ + resources/views/ + stor
   the HTTP service being healthy (that service applied the migrations, and the
   default queue is a database table).
 
+With the `ssr` feature the production stage also carries the Node binary, the
+SSR bundle and a trimmed `node_modules`. The framework posts pages to
+`http://127.0.0.1:13714` and offers no setting for that address (read from
+`inertia-laravel-rust` 0.1.1), so the Node process has to share the app
+container; the entrypoint starts it in the background before the binary. The
+frontend stage scans the bundle for the packages it imports and installs only
+those: 127 MB instead of the 432 MB build toolchain. Measured image: 417 MB
+with SSR against 169 MB without, most of the difference being the 122 MB Node
+binary and the starter page's WebGPU dependency.
+
+`make prod s=<svc>` is the way to run this target. It takes the stack down,
+builds, and starts every service the base compose files define. `make up`
+starts whatever image is already tagged and folds the saved dev override back
+into the compose context, so after a `make dev` it runs the dev stack again.
+
 Both compose and `make build` build from the project root, so every `COPY`
 names `apps/<svc>` and the Dockerfile-scoped `app.dockerignore` keeps the
 host's `target/` and `node_modules/` (about 560 MB for a fresh app) and the
@@ -194,8 +241,12 @@ the mx rule that every URL goes through the router.
 The recipe instead gives Vite its own hostname on the router:
 
 - The dev compose override adds a second Traefik router,
-  `Host(vite.<domain>)`, forwarding to port 5173 of the same container. No host
+  `Host(vite.<domain>)`, forwarding to Vite in the same container. No host
   port is published.
+- Vite listens on port 80 in the container, the port in that origin, and the
+  override maps `vite.<domain>` to `127.0.0.1` with `extra_hosts`. The app reads
+  the same `public/hot` address to ask Vite to render pages when SSR is on, from
+  inside the container, so one address has to work from both sides.
 - It passes `MX_VITE_ORIGIN=http://vite.<domain>` to the container.
 - `vite.config.mx.ts` spreads the app's own `vite.config.ts` and overrides only
   `server.host` (`0.0.0.0`), `server.port`/`strictPort`, `server.allowedHosts`
@@ -238,13 +289,22 @@ Run on macOS (Apple Silicon, OrbStack) against a scratch project created with
 | `npm run types:check`, `npm run check` with the overlay file present | pass |
 | `cargo test` in the container | 2 tests pass; per-test database copies were created without extra grants |
 | Production build (cold) | 1 min 40 s, image 169 MB |
+| `make prod s=web` after `make dev`, all features on | 1 min 48 s; app, queue, scheduler, Reverb, storage all running |
+| APP_KEY | generated by `make init` with no manual step |
+| SSR, dev and production | server-rendered markup in the HTML; production SSR health endpoint 200 |
+| Reverb, dev and production | WebSocket handshake through `ws.web.localhost` returns 101 |
+| Storage | bucket created on start; a route calling `storage::put` then `storage::get` round-tripped a file, visible with `aws s3 ls` |
+| Scheduler, dev and production | `Running scheduled tasks every minute` |
+| `mx add` prompts on a pseudo-terminal | four questions asked, answers applied |
 | Production container | non-root, `/up` 200, home 200, hashed asset 200, wrong `Host` header 400 |
 | Queue worker service | `Processing jobs from database:default` |
 
 The recipe's conformance tests pin the wiring: the Vite router and
 `MX_VITE_ORIGIN` agree, routers name their services, no app port is published,
 the Dockerfile-scoped ignore file is installed, the container binds `0.0.0.0`,
-and both entrypoints migrate first.
+both entrypoints migrate first, the features are off by default and leave no
+marker behind, each feature brings exactly its own wiring, and the compose
+context with every feature on validates in both shapes.
 
 ## 7. Gotchas, each one hit or confirmed
 
@@ -278,19 +338,25 @@ and both entrypoints migrate first.
    `npm install`.
 8. **`/up` does not check the database.** It reports that the app booted. Do
    not use it as a dependency health signal.
-9. **`mx make up` after `make dev` reused the dev image** (existing mx issue
-   `mech-crate-6p7`: both targets share one image tag). Force the production
-   build with `docker compose ... up -d --build` or `make build m=prod`.
+9. **`make up` after `make dev` reused the dev image** (existing mx issue
+   `mech-crate-6p7`: both targets share one image tag). Use `make prod`, which
+   rebuilds and drops the dev override.
 10. **A worker runs the code it was compiled with.** Rebuild and restart the
     queue service with every deploy. Renaming a job struct orphans queued jobs
     unless the job carries an explicit name.
 11. **`cargo clean` in one app clears the build cache of every Laravel for Rust
     app on that machine** (the shared `build-dir`).
 
-Not wired by the recipe, by choice: the scheduler (a fresh app schedules
-nothing; it is a once-a-minute `schedule:run`, or `schedule:work` in dev),
-Inertia SSR (`npm run build:ssr`, ship `bootstrap/ssr/`, run a Node process
-beside the binary, `INERTIA_SSR=true`), Reverb websockets, and object storage.
+12. **MinIO's Docker images are no longer published** (`minio/minio` and
+    `minio/mc` fail to resolve on Docker Hub and Quay as of 2026-12-04). The
+    storage feature uses the Floci emulator instead. Its image has bash but no
+    curl or wget, so the healthcheck is a bash `/dev/tcp` connect.
+13. **Reverb is documented as a local development server.** The recipe runs it
+    in the production compose target for parity, but a real deployment should
+    use a managed WebSocket service. The scaffold ships no Echo client code.
+14. **A dependency's Cargo feature cannot be switched on from the environment.**
+    `reverb` and `s3` are features of the app's `laravel-rust` dependency, so
+    the install edits that one line of the app's `Cargo.toml`.
 
 ## 8. Where the real API documentation lives
 
@@ -356,7 +422,8 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 | Rust lint and format | `cargo clippy --all-targets`, `cargo fmt` | same, through `make exec` |
 | Frontend checks | `npm run types:check`, `npm run check` | same |
 | Production binary | `./<app> migrate --force`, `./<app>`, `./<app> queue:work` | the image's entrypoint and the `-queue` service |
-| New key | `./<app> key:generate --show` | add `APP_KEY=` to `.env.secrets`, `make init` |
+| New key | `./<app> key:generate --show` | generated by `make init`; blank `APP_KEY=` in `.env.secrets` to rotate |
+| Production mode | build, then run the binary | `make prod s=<svc>` |
 
 Related corpus documents: `mx-app-playbook.md` (project anatomy and the
 always-use-the-router rule), `mx-recipes-and-build.md` (recipe lifecycle and

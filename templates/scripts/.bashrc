@@ -418,12 +418,16 @@ run_service_in_context() {
     # Start the service(s) — always under this project's own compose project
     # name, never the directory-derived default ("compose") every mx project
     # would otherwise share.
+    #
+    # MECH_UP_ARGS carries extra `up` flags from the caller (scripts/prod.sh
+    # passes --build). Intentionally unquoted below: it is a flag list.
+    local up_args="${MECH_UP_ARGS:-}"
     if [[ -n "${service:-}" ]]; then
-        echo "docker compose -p $COMPOSE_PROJECT_NAME $deduplicated_files up -d $service"
-        docker compose -p "$COMPOSE_PROJECT_NAME" $deduplicated_files up -d $service
+        echo "docker compose -p $COMPOSE_PROJECT_NAME $deduplicated_files up -d $up_args $service"
+        docker compose -p "$COMPOSE_PROJECT_NAME" $deduplicated_files up -d $up_args $service
     else
-        echo "docker compose -p $COMPOSE_PROJECT_NAME $deduplicated_files up -d"
-        docker compose -p "$COMPOSE_PROJECT_NAME" $deduplicated_files up -d
+        echo "docker compose -p $COMPOSE_PROJECT_NAME $deduplicated_files up -d $up_args"
+        docker compose -p "$COMPOSE_PROJECT_NAME" $deduplicated_files up -d $up_args
     fi
 }
 

@@ -2,8 +2,7 @@
   "name": "laravel-rust",
   "title": "Laravel for Rust",
   "description": "Laravel for Rust app (Axum + Tokio, Inertia + React) scaffolded by the official `laravel new --rust`, wired into the mx stack with Postgres, Redis, a queue worker, Traefik routing and dev/prod Docker builds",
-  "version": "0.2",
-
+  "version": "0.3",
   "features": [
     "App scaffolded by the Laravel CLI itself: the framework owns Cargo.toml, package.json and the app tree",
     "Inertia v3 + React + TypeScript + Tailwind v4 + Vite Plus frontend (the scaffold's default starter)",
@@ -11,16 +10,39 @@
     "Queue worker: inside the dev container, its own service in production",
     "Vite HMR through the mx router on its own hostname (no published host port)",
     "Framework health route /up behind the container healthcheck",
+    "Opt-in at `mx add`: scheduler, Inertia SSR, Reverb websockets, S3 object storage (`--with scheduler,ssr,reverb,storage`, or answer the prompts)",
     "Dev/Prod Docker builds (cargo + nodemon rebuild loop in dev, single release binary on debian-slim in production)"
   ],
-
   "services": [
-    { "name": "<name>", "description": "Laravel for Rust HTTP server" },
-    { "name": "<name>-queue", "description": "Queue worker (production target; dev runs it inside the app container)" },
-    { "name": "db", "description": "PostgreSQL (shared)" },
-    { "name": "redis", "description": "Redis (shared)" }
+    {
+      "name": "<name>",
+      "description": "Laravel for Rust HTTP server"
+    },
+    {
+      "name": "<name>-queue",
+      "description": "Queue worker (production target; dev runs it inside the app container)"
+    },
+    {
+      "name": "<name>-scheduler",
+      "description": "Scheduler, with `--with scheduler` (production target; dev runs it inside the app container)"
+    },
+    {
+      "name": "<name>-reverb",
+      "description": "Reverb WebSocket server, with `--with reverb` (production target; dev runs it inside the app container)"
+    },
+    {
+      "name": "storage",
+      "description": "S3-compatible object storage (Floci emulator), with `--with storage`"
+    },
+    {
+      "name": "db",
+      "description": "PostgreSQL (shared)"
+    },
+    {
+      "name": "redis",
+      "description": "Redis (shared)"
+    }
   ],
-
   "options": {
     "domain": {
       "flag": "--domain",
@@ -37,6 +59,42 @@
       "default": "22",
       "description": "Node.js major version for the frontend build and dev tooling"
     },
+    "scheduler": {
+      "default": "false",
+      "choices": [
+        "true",
+        "false"
+      ],
+      "description": "Run the task scheduler (`schedule:work`): a process in the dev container, a `<name>-scheduler` service in production",
+      "prompt": "Run the task scheduler?"
+    },
+    "ssr": {
+      "default": "false",
+      "choices": [
+        "true",
+        "false"
+      ],
+      "description": "Inertia server-side rendering: Vite renders in dev, the production image builds the SSR bundle and runs it beside the binary",
+      "prompt": "Enable Inertia server-side rendering (SSR)?"
+    },
+    "reverb": {
+      "default": "false",
+      "choices": [
+        "true",
+        "false"
+      ],
+      "description": "Reverb WebSocket server for broadcasting, routed at ws.<domain>. Adds the `reverb` Cargo feature to the app",
+      "prompt": "Add the Reverb WebSocket server (broadcasting)?"
+    },
+    "storage": {
+      "default": "false",
+      "choices": [
+        "true",
+        "false"
+      ],
+      "description": "S3 object storage on a local emulator, routed at storage.<domain>, as the default filesystem disk. Adds the `s3` Cargo feature to the app",
+      "prompt": "Add S3-compatible object storage?"
+    },
     "init_cmd": {
       "flag": "--init-cmd",
       "default": "export PATH=\"$HOME/.laravel/bin:$PATH\"; command -v laravel >/dev/null 2>&1 || { echo 'The Laravel CLI is not installed. Install it with: curl -fsSL https://laravel.com/install.sh | sh' >&2; exit 127; }; laravel new {{SERVICE_NAME}} --rust || { [ -f {{SERVICE_NAME}}/Cargo.toml ] && [ -f {{SERVICE_NAME}}/.env ] && echo 'warning: laravel new downloaded the app but its host compile step failed (host Rust older than 1.99?). The dev container compiles the app itself, so the install continues.' >&2; }",
@@ -48,65 +106,174 @@
       "description": "Re-run init_cmd by deleting apps/{{SERVICE_NAME}} first (DANGEROUS). Set with `mx add <name> --recipe laravel-rust --opt force_init=true`"
     }
   },
-
   "placeholders": {
-    "SERVICE_NAME": { "source": "name" },
-    "SERVICE_SLUG": { "source": "name", "transform": "slug" },
-    "SERVICE_UPPER": { "source": "name", "transform": "upper" },
-    "DOMAIN": { "source": "option:domain" },
-    "RUST_VERSION": { "source": "option:rust" },
-    "NODE_VERSION": { "source": "option:node" },
-    "INIT_CMD": { "source": "option:init_cmd" }
+    "SERVICE_NAME": {
+      "source": "name"
+    },
+    "SERVICE_SLUG": {
+      "source": "name",
+      "transform": "slug"
+    },
+    "SERVICE_UPPER": {
+      "source": "name",
+      "transform": "upper"
+    },
+    "DOMAIN": {
+      "source": "option:domain"
+    },
+    "RUST_VERSION": {
+      "source": "option:rust"
+    },
+    "NODE_VERSION": {
+      "source": "option:node"
+    },
+    "INIT_CMD": {
+      "source": "option:init_cmd"
+    },
+    "SCHEDULER": {
+      "source": "option:scheduler",
+      "transform": "ssr_bool"
+    },
+    "SSR": {
+      "source": "option:ssr",
+      "transform": "ssr_bool"
+    },
+    "REVERB": {
+      "source": "option:reverb",
+      "transform": "ssr_bool"
+    },
+    "STORAGE": {
+      "source": "option:storage",
+      "transform": "ssr_bool"
+    }
   },
-
   "init_app": {
     "cwd": "apps",
     "target_dir": "apps/{{SERVICE_NAME}}",
     "skip_if_exists": true,
     "command": "{{INIT_CMD}}"
   },
-
   "directories": [
     "docker/compose",
     "docker/dockerfiles/{{SERVICE_NAME}}",
     "docker/.config"
   ],
-
   "templates": [
-    { "from": "app/vite.config.mx.ts", "to": "apps/{{SERVICE_NAME}}/vite.config.mx.ts" },
-    { "from": "README.md", "to": "apps/{{SERVICE_NAME}}/MECHCRATE.md" },
-    { "from": "common://docker/compose/db.yml", "to": "docker/compose/db.yml" },
-    { "from": "common://docker/compose/db.dev.yml", "to": "docker/compose/db.dev.yml" },
-    { "from": "common://docker/compose/redis.yml", "to": "docker/compose/redis.yml" },
-    { "from": "common://docker/compose/redis.dev.yml", "to": "docker/compose/redis.dev.yml" },
-    { "from": "docker/compose/service.yml", "to": "docker/compose/{{SERVICE_NAME}}.yml" },
-    { "from": "docker/compose/service.dev.yml", "to": "docker/compose/{{SERVICE_NAME}}.dev.yml" },
-    { "from": "docker/dockerfiles/app.Dockerfile", "to": "docker/dockerfiles/{{SERVICE_NAME}}/app" },
-    { "from": "docker/dockerfiles/app.dockerignore", "to": "docker/dockerfiles/{{SERVICE_NAME}}/app.dockerignore" },
-    { "from": "config/env.service", "to": "docker/.config/.env.{{SERVICE_NAME}}" },
-    { "from": "common://docker/config/env.db", "to": "docker/.config/.env.db" },
-    { "from": "common://docker/config/env.redis", "to": "docker/.config/.env.redis" }
+    {
+      "from": "app/vite.config.mx.ts",
+      "to": "apps/{{SERVICE_NAME}}/vite.config.mx.ts"
+    },
+    {
+      "from": "README.md",
+      "to": "apps/{{SERVICE_NAME}}/MECHCRATE.md"
+    },
+    {
+      "from": "common://docker/compose/db.yml",
+      "to": "docker/compose/db.yml"
+    },
+    {
+      "from": "common://docker/compose/db.dev.yml",
+      "to": "docker/compose/db.dev.yml"
+    },
+    {
+      "from": "common://docker/compose/redis.yml",
+      "to": "docker/compose/redis.yml"
+    },
+    {
+      "from": "common://docker/compose/redis.dev.yml",
+      "to": "docker/compose/redis.dev.yml"
+    },
+    {
+      "from": "docker/compose/service.yml",
+      "to": "docker/compose/{{SERVICE_NAME}}.yml"
+    },
+    {
+      "from": "docker/compose/service.dev.yml",
+      "to": "docker/compose/{{SERVICE_NAME}}.dev.yml"
+    },
+    {
+      "from": "docker/dockerfiles/app.Dockerfile",
+      "to": "docker/dockerfiles/{{SERVICE_NAME}}/app"
+    },
+    {
+      "from": "docker/dockerfiles/app.dockerignore",
+      "to": "docker/dockerfiles/{{SERVICE_NAME}}/app.dockerignore"
+    },
+    {
+      "from": "config/env.service",
+      "to": "docker/.config/.env.{{SERVICE_NAME}}"
+    },
+    {
+      "from": "common://docker/config/env.db",
+      "to": "docker/.config/.env.db"
+    },
+    {
+      "from": "common://docker/config/env.redis",
+      "to": "docker/.config/.env.redis"
+    },
+    {
+      "from": "docker/compose/storage.yml",
+      "to": "docker/compose/storage.yml",
+      "condition": "{{STORAGE}}"
+    },
+    {
+      "from": "docker/compose/storage.dev.yml",
+      "to": "docker/compose/storage.dev.yml",
+      "condition": "{{STORAGE}}"
+    },
+    {
+      "from": "config/env.storage",
+      "to": "docker/.config/.env.storage",
+      "condition": "{{STORAGE}}"
+    }
   ],
-
   "next_steps": [
     "make dev s={{SERVICE_NAME}}",
     "# first boot compiles the app inside the container (a few minutes); follow it with",
     "make logs s={{SERVICE_NAME}}",
     "# then open http://{{DOMAIN}}  (health: http://{{DOMAIN}}/up)",
+    "# Production mode: build the release image and run it with its queue worker",
+    "make prod s={{SERVICE_NAME}}",
     "# Or run it on the host, outside Docker",
     "cd apps/{{SERVICE_NAME}} && laravel migrate && laravel dev"
   ],
-
   "notes": [
     "Laravel for Rust is in beta (laravel-rust 0.x): releases before 1.0 may break APIs and configuration",
     "`laravel new --rust` owns the app: Cargo.toml, package.json, vite.config.ts, src/ and resources/ are the scaffolder's, not this recipe's",
     "This recipe installs infra (compose, Dockerfile, env) plus two app files: vite.config.mx.ts (dev-container Vite overrides) and MECHCRATE.md (this stack's notes)",
     "The scaffolder needs the Laravel CLI and Node 22/24 on the host: curl -fsSL https://laravel.com/install.sh | sh",
     "`laravel new` also compiles the app on the host, which needs Rust 1.99+. If that step fails after the app was downloaded, the install carries on: the dev container has its own toolchain. Only running the app outside Docker needs host Rust 1.99+",
+    "APP_KEY for the containers is generated for you: the install adds the key to docker/.config/.env.secrets and `make init` (run by make dev / up / prod) fills it",
+    "Optional features are chosen at `mx add`: `--with scheduler,ssr,reverb,storage`, `--opt <feature>=true`, or the prompts on a terminal (`--no-prompt` takes the defaults). To add one later, re-run `mx add <name> --recipe laravel-rust --with <feature>`: the app is kept and the infra files are rewritten",
+    "`make prod s=<name>` builds the production image and starts every service the recipe defines; plain `make up` reuses whatever image is already tagged",
     "Vite's dev server is routed at http://vite.{{DOMAIN}} by the mx router; nothing is published on a host port",
     "Migrations are forward-only and never run at app start on their own: the dev entrypoint and the production entrypoint run `migrate --force` first (set RUN_MIGRATIONS=false to opt out in production)",
-    "The production target needs APP_KEY in docker/.config/.env.secrets: add an empty `APP_KEY=` line and run `make init` to have one generated",
     "Behind a TLS-terminating proxy, add `middleware.trust_proxies([...])` in src/app.rs so generated URLs use https://",
     "Re-scaffold an app from scratch with `mx add <name> --recipe laravel-rust --opt force_init=true` (deletes apps/<name> first)"
-  ]
+  ],
+  "post_install": {
+    "secrets": [
+      {
+        "key": "APP_KEY"
+      },
+      {
+        "key": "{{SERVICE_UPPER}}_REVERB_SECRET",
+        "condition": "{{REVERB}}"
+      }
+    ],
+    "run": [
+      {
+        "command": "[ -f Cargo.toml ] || exit 0; grep -q '\"reverb\"' Cargo.toml || perl -0pi -e 's/(laravel-rust\\s*=\\s*\\{[^\\n]*?features\\s*=\\s*\\[[^\\]]*?)\\]/$1, \"reverb\"]/' Cargo.toml",
+        "cwd": "apps/{{SERVICE_NAME}}",
+        "description": "Enable the laravel-rust `reverb` Cargo feature",
+        "condition": "{{REVERB}}"
+      },
+      {
+        "command": "[ -f Cargo.toml ] || exit 0; grep -q '\"s3\"' Cargo.toml || perl -0pi -e 's/(laravel-rust\\s*=\\s*\\{[^\\n]*?features\\s*=\\s*\\[[^\\]]*?)\\]/$1, \"s3\"]/' Cargo.toml",
+        "cwd": "apps/{{SERVICE_NAME}}",
+        "description": "Enable the laravel-rust `s3` Cargo feature",
+        "condition": "{{STORAGE}}"
+      }
+    ]
+  }
 }

@@ -63,7 +63,7 @@ Load-bearing facts:
 - A fresh `mx new` project has **no services** — `docker/compose/` is empty and `make dev` tells you to `mx add` first [templates/scripts/dev.sh]. Services only enter via recipes.
 - **Detection markers**: a directory is an mx project when `Makefile` + `docker/` exist (lenient CLI check) — but agent-facing MCP tools require all four of `Makefile`, `docker/`, `make/`, `scripts/` [crates/mx-lib/src/project.rs:45-66; crates/mx-mcp-server/src/project/mod.rs:42-47]. Migrations must create all four.
 - **Compose layering mechanics**: `scripts/.bashrc` assembles the `-f` file list — baseline `docker/compose/<svc>.yml`, plus `<svc>.dev.yml` only in dev mode, plus an optional arch-specific `$(uname -m).yml` — and snapshots the resolved set into `tmp/up/` so `down`/`logs`/`ps` operate on exactly what was started [templates/scripts/.bashrc:36-180].
-- Daily loop: `make dev [s=svc]` (downs first, then up WITH dev overlays) · `make up` (prod mode, no overlays) · `make down` · `make logs s=svc` · `make sh s=svc` · `make ps` · `make build s=svc [prod=1]` [templates/make/*.mk]. Agents have 1:1 MCP wrappers (`make_dev`, `make_up`, `make_logs`, ...).
+- Daily loop: `make dev [s=svc]` (downs first, then up WITH dev overlays) · `make up` (prod mode, no overlays, starts whatever image is already tagged) · `make prod [s=svc]` (takes the stack down, rebuilds the production target, starts every service the base files define) · `make down` · `make logs s=svc` · `make sh s=svc` · `make ps` · `make build s=svc [prod=1]` [templates/make/*.mk]. Agents have 1:1 MCP wrappers (`make_dev`, `make_up`, `make_logs`, ...).
 
 ## 3. Starting a new app, front to back
 

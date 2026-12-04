@@ -43,7 +43,14 @@ const RECIPE_KEYS: &[&str] = &[
     "notes",
 ];
 const SERVICE_KEYS: &[&str] = &["name", "description"];
-const OPTION_KEYS: &[&str] = &["flag", "default", "description", "required", "choices"];
+const OPTION_KEYS: &[&str] = &[
+    "flag",
+    "default",
+    "description",
+    "required",
+    "choices",
+    "prompt",
+];
 const PLACEHOLDER_KEYS: &[&str] = &["source", "transform"];
 const INIT_APP_KEYS: &[&str] = &["cwd", "target_dir", "skip_if_exists", "command"];
 const TEMPLATE_KEYS: &[&str] = &["from", "to", "condition"];
@@ -54,11 +61,13 @@ const POST_INSTALL_KEYS: &[&str] = &[
     "gitkeep",
     "run",
     "gitignore",
+    "secrets",
 ];
+const SECRET_KEYS: &[&str] = &["key", "condition"];
 const CREATE_FILE_KEYS: &[&str] = &["path", "content"];
 const RENAME_KEYS: &[&str] = &["from", "to"];
 const CHMOD_KEYS: &[&str] = &["path", "mode"];
-const RUN_KEYS: &[&str] = &["command", "cwd", "description"];
+const RUN_KEYS: &[&str] = &["command", "cwd", "description", "condition"];
 
 /// Transforms understood by `Recipe::build_placeholders`.
 const TRANSFORMS: &[&str] = &["slug", "upper", "rust_crate", "ssr_bool"];
@@ -324,7 +333,18 @@ impl Validator<'_> {
             self.each_object("$.post_install.run", v, |s, path, m| {
                 s.unknown_keys(path, m, RUN_KEYS);
                 s.require(path, m, &["command"]);
-                for key in ["command", "cwd", "description"] {
+                for key in ["command", "cwd", "description", "condition"] {
+                    if let Some(x) = m.get(key) {
+                        s.expect_string(&format!("{path}.{key}"), x);
+                    }
+                }
+            });
+        }
+        if let Some(v) = map.get("secrets") {
+            self.each_object("$.post_install.secrets", v, |s, path, m| {
+                s.unknown_keys(path, m, SECRET_KEYS);
+                s.require(path, m, &["key"]);
+                for key in ["key", "condition"] {
                     if let Some(x) = m.get(key) {
                         s.expect_string(&format!("{path}.{key}"), x);
                     }

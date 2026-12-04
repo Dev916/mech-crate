@@ -26,7 +26,55 @@ RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm inst
 
 COPY apps/{{SERVICE_NAME}} .
 
+# mx:if REVERB
+# Vite inlines VITE_* at build time, and the app's .env is not in the build
+# context. These are the browser-side Reverb settings: a public key and the
+# router hostname, nothing secret.
+ENV VITE_REVERB_APP_KEY={{SERVICE_SLUG}}-key \
+    VITE_REVERB_HOST=ws.{{DOMAIN}} \
+    VITE_REVERB_PORT=80 \
+    VITE_REVERB_SCHEME=http
+
+# mx:endif
+# mx:if SSR
+# Client bundle (public/build) and the SSR bundle (bootstrap/ssr).
+RUN npm run build:ssr
+
+# The SSR bundle imports a handful of packages at run time (React, Inertia).
+# The app's node_modules is the whole build toolchain, several hundred MB, so
+# install just what the bundle names, at the versions already resolved here,
+# into /ssr for the production stage to copy.
+RUN node <<'EOF'
+const fs = require('fs');
+const path = require('path');
+const { execSync } = require('child_process');
+
+const wanted = new Set();
+for (const file of fs.readdirSync('bootstrap/ssr', { recursive: true })) {
+    if (!/\.m?js$/.test(String(file))) continue;
+    const source = fs.readFileSync(path.join('bootstrap/ssr', String(file)), 'utf8');
+    for (const [, spec] of source.matchAll(/(?:from|import)\s*\(?\s*["']([^"'./][^"']*)["']/g)) {
+        if (spec.startsWith('node:')) continue;
+        const parts = spec.split('/');
+        wanted.add(spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]);
+    }
+}
+
+const dependencies = {};
+for (const name of wanted) {
+    const manifest = path.join('node_modules', name, 'package.json');
+    if (fs.existsSync(manifest)) dependencies[name] = JSON.parse(fs.readFileSync(manifest, 'utf8')).version;
+}
+
+fs.mkdirSync('/ssr', { recursive: true });
+fs.writeFileSync('/ssr/package.json', JSON.stringify({ private: true, type: 'module', dependencies }, null, 2));
+console.log('SSR runtime dependencies:', dependencies);
+execSync('npm install --omit=dev --no-audit --no-fund', { cwd: '/ssr', stdio: 'inherit' });
+EOF
+# mx:endif
+# mx:if !SSR
 RUN npm run build
+# mx:endif
 
 # ========================================
 # Builder stage - release binary
@@ -66,6 +114,17 @@ COPY --from=builder /out/app /usr/local/bin/app
 COPY --from=frontend --chown=app:app /app/public ./public
 COPY --chown=app:app apps/{{SERVICE_NAME}}/resources/views ./resources/views
 
+# mx:if SSR
+# Inertia SSR: the framework posts pages to a Node process on 127.0.0.1:13714,
+# an address it does not let you change, so that process runs in this container
+# beside the binary. The bundle imports a few packages at run time, hence the
+# trimmed node_modules built in the frontend stage.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=frontend --chown=app:app /app/bootstrap/ssr ./bootstrap/ssr
+COPY --from=frontend --chown=app:app /ssr/node_modules ./node_modules
+COPY --from=frontend --chown=app:app /ssr/package.json ./package.json
+
+# mx:endif
 RUN mkdir -p storage/app/public storage/logs && chown -R app:app storage
 
 # With no arguments this serves HTTP, after applying pending migrations.
@@ -79,6 +138,15 @@ if [ "$#" -eq 0 ] && [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
     app migrate --force
 fi
 
+# mx:if SSR
+# Start the SSR server before the app: outside debug mode the app looks for the
+# bundle once, at boot. If the Node process dies the app keeps serving and
+# falls back to client-side rendering.
+if [ "$#" -eq 0 ] && [ "${INERTIA_SSR:-false}" = "true" ] && [ -f bootstrap/ssr/app.js ]; then
+    node bootstrap/ssr/app.js &
+fi
+
+# mx:endif
 exec app "$@"
 EOF
 
@@ -112,9 +180,10 @@ WORKDIR /app
 ENV SERVER_HOST=0.0.0.0 \
     SERVER_PORT=8000
 
-# 8000 is the app, 5173 is Vite. Neither is published: the mx router reaches
-# both over the devmesh-traefik network.
-EXPOSE 8000 5173
+# 8000 is the app, 80 is Vite (see vite.config.mx.ts for why 80), 8080 is
+# Reverb when enabled. None is published: the mx router reaches them over the
+# devmesh-traefik network.
+EXPOSE 8000 80 8080
 
 # The source is bind-mounted over /app at run time, so everything here happens
 # at container start, not at image build.
@@ -132,13 +201,26 @@ fi
 # Migrations never run at app start on their own. First boot compiles the app.
 cargo run -- migrate --force
 
-# The scaffold's `npm run dev` runs these same three processes; the only
-# difference is that Vite takes the mx overrides from vite.config.mx.ts.
-exec npx concurrently --kill-others \
-    --names server,queue,vite --prefix-colors blue,green,magenta \
-    "npm run dev:server" \
-    "npm run dev:queue" \
-    "npx vp dev --config vite.config.mx.ts"
+# The scaffold's `npm run dev` runs the same server, queue and vite processes;
+# the only difference is that Vite takes the mx overrides from
+# vite.config.mx.ts. The scheduler and Reverb join them when the recipe was
+# installed with those features (MX_SCHEDULER / MX_REVERB in the env file), under
+# the same nodemon rebuild loop the scaffold uses for the queue worker.
+names="server,queue,vite"
+colors="blue,green,magenta"
+set -- "npm run dev:server" "npm run dev:queue" "npx vp dev --config vite.config.mx.ts"
+
+watch="nodemon --watch src --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,toml,lock,env --delay 300ms --signal SIGTERM --exec"
+if [ "${MX_SCHEDULER:-false}" = "true" ]; then
+    names="$names,schedule"; colors="$colors,yellow"
+    set -- "$@" "npx $watch \"cargo run --quiet -- schedule:work\""
+fi
+if [ "${MX_REVERB:-false}" = "true" ]; then
+    names="$names,reverb"; colors="$colors,cyan"
+    set -- "$@" "npx $watch \"cargo run --quiet -- reverb:start\""
+fi
+
+exec npx concurrently --kill-others --names "$names" --prefix-colors "$colors" "$@"
 EOF
 
 CMD ["dev-entrypoint"]

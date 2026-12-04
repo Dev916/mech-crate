@@ -5,10 +5,11 @@ use std::collections::HashMap;
 use anyhow::Result;
 use clap::Args;
 use console::style;
-use dialoguer::Select;
+use dialoguer::{Confirm, Input, Select};
+use std::io::IsTerminal;
 
 use mx_lib::project::ProjectDetector;
-use mx_lib::recipe::{InitAppOutcome, RecipeInstaller};
+use mx_lib::recipe::{InitAppOutcome, Recipe, RecipeInstaller};
 use mx_lib::{is_initialized, templates_dir};
 
 /// Add a service to the project
@@ -28,6 +29,16 @@ pub struct AddCommand {
     /// Additional options (key=value)
     #[arg(long = "opt", value_name = "KEY=VALUE")]
     options: Vec<String>,
+
+    /// Switch on optional recipe features, e.g. `--with scheduler,ssr`
+    /// (shorthand for `--opt <feature>=true`)
+    #[arg(long = "with", value_name = "FEATURE", value_delimiter = ',')]
+    with: Vec<String>,
+
+    /// Never ask about recipe options; take the defaults for anything not
+    /// passed with --opt or --with
+    #[arg(long)]
+    no_prompt: bool,
 }
 
 impl AddCommand {
@@ -72,6 +83,35 @@ impl AddCommand {
             if let Some((key, value)) = opt.split_once('=') {
                 option_values.insert(key.to_string(), value.to_string());
             }
+        }
+
+        // `--with a,b` is `--opt a=true --opt b=true`, checked against what the
+        // recipe actually declares so a typo is an error, not a silent no-op.
+        for feature in self.with.iter().map(|f| f.trim()).filter(|f| !f.is_empty()) {
+            if !recipe.options.contains_key(feature) {
+                let mut known = promptable_options(&recipe)
+                    .into_iter()
+                    .map(|(name, _)| name)
+                    .collect::<Vec<_>>();
+                known.sort();
+                anyhow::bail!(
+                    "recipe `{}` has no option `{}` to switch on with --with (it offers: {})",
+                    recipe.name,
+                    feature,
+                    if known.is_empty() {
+                        "none".to_string()
+                    } else {
+                        known.join(", ")
+                    }
+                );
+            }
+            option_values.insert(feature.to_string(), "true".to_string());
+        }
+
+        // Ask about the options the recipe marks as worth asking about, but
+        // only on a real terminal: scripts, CI and agents get the defaults.
+        if !self.no_prompt && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+            self.prompt_options(&recipe, &mut option_values)?;
         }
 
         // Recipes with an app scaffolder shell out to `npm create` / `nuxi init`
@@ -148,6 +188,34 @@ impl AddCommand {
         Ok(())
     }
 
+    /// Ask for every option that carries a `prompt` and was not already given.
+    fn prompt_options(
+        &self,
+        recipe: &Recipe,
+        option_values: &mut HashMap<String, String>,
+    ) -> Result<()> {
+        for (name, question) in promptable_options(recipe) {
+            if option_values.contains_key(&name) {
+                continue;
+            }
+            let default = recipe.get_option_default(&name).unwrap_or_default();
+            let value = if is_boolean_default(default) {
+                Confirm::new()
+                    .with_prompt(question)
+                    .default(mx_lib::template::is_truthy(default))
+                    .interact()?
+                    .to_string()
+            } else {
+                Input::<String>::new()
+                    .with_prompt(question)
+                    .default(default.to_string())
+                    .interact_text()?
+            };
+            option_values.insert(name, value);
+        }
+        Ok(())
+    }
+
     fn prompt_recipe(&self, installer: &RecipeInstaller) -> Result<String> {
         let recipes = installer.list_recipes()?;
 
@@ -168,4 +236,24 @@ impl AddCommand {
 
         Ok(recipes[selection].name.clone())
     }
+}
+
+/// `(option name, question)` for each option that declares a `prompt`, in name
+/// order so the questions arrive in the same order on every run.
+fn promptable_options(recipe: &Recipe) -> Vec<(String, String)> {
+    let mut options: Vec<(String, String)> = recipe
+        .options
+        .iter()
+        .filter_map(|(name, option)| Some((name.clone(), option.prompt.clone()?)))
+        .collect();
+    options.sort();
+    options
+}
+
+/// A yes/no option is one whose default is a boolean word.
+fn is_boolean_default(default: &str) -> bool {
+    matches!(
+        default.trim().to_ascii_lowercase().as_str(),
+        "true" | "false" | "yes" | "no" | "on" | "off"
+    )
 }

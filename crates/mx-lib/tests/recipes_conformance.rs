@@ -1547,8 +1547,8 @@ fn laravel_rust_routes_vite_through_the_router_not_a_host_port() {
          public/hot would point the browser somewhere the router does not serve:\n{dev}"
     );
     assert!(
-        dev.contains("-web-vite.loadbalancer.server.port=5173"),
-        "laravel-rust: the Vite router does not forward to 5173:\n{dev}"
+        dev.contains("-web-vite.loadbalancer.server.port=80"),
+        "laravel-rust: the Vite router does not forward to Vite's port (80):\n{dev}"
     );
     for (file, text, router) in [
         ("web.yml", &base, "${COMPOSE_PROJECT_NAME}-web"),
@@ -1560,7 +1560,7 @@ fn laravel_rust_routes_vite_through_the_router_not_a_host_port() {
              with two services on one container Traefik drops the router"
         );
     }
-    for port in ["5173", "8000"] {
+    for port in ["80", "8000", "8080"] {
         assert!(
             !dev.contains(&format!(":{port}\"")) && !base.contains(&format!(":{port}\"")),
             "laravel-rust: container port {port} is published on the host; the \
@@ -1760,4 +1760,280 @@ fn laravel_rust_container_listens_on_every_interface_and_migrates_first() {
         "laravel-rust: the dev entrypoint must migrate and start Vite with the mx \
          overrides:\n{development}"
     );
+}
+
+// ── laravel-rust: generated key and opt-in features (bd:mech-crate-r6b) ──────
+
+/// Every text file an install produced, as `(relative path, contents)`.
+fn installed_text_files(root: &Path) -> Vec<(String, String)> {
+    walk_files(root)
+        .into_iter()
+        .filter_map(|path| {
+            let body = std::fs::read_to_string(&path).ok()?;
+            Some((path.strip_prefix(root).unwrap().display().to_string(), body))
+        })
+        .collect()
+}
+
+fn laravel_rust_features(on: &[&str]) -> HashMap<String, String> {
+    on.iter()
+        .map(|name| (name.to_string(), "true".to_string()))
+        .collect()
+}
+
+/// The production image ships no `.env`, so APP_KEY has to reach the container
+/// from the project's secrets file. That used to be a hand edit. The install
+/// now declares the key, empty, and `make init` generates it; an existing value
+/// is never touched and a re-install does not declare it twice.
+#[test]
+fn laravel_rust_declares_app_key_for_the_secret_generator() {
+    let project = tempfile::tempdir().expect("setup: tempdir");
+    let root = project.path();
+    let config = root.join("docker/.config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join(".env.secrets.template"), "DB_PASSWORD=\n").unwrap();
+    std::fs::write(config.join(".env.secrets"), "DB_PASSWORD=keep-me").unwrap();
+
+    install_into(root, "laravel-rust", "web", &HashMap::new());
+    install_into(root, "laravel-rust", "web", &HashMap::new());
+
+    for file in [".env.secrets.template", ".env.secrets"] {
+        let body = std::fs::read_to_string(config.join(file)).unwrap();
+        assert_eq!(
+            body.lines().filter(|l| *l == "APP_KEY=").count(),
+            1,
+            "laravel-rust: {file} must declare APP_KEY exactly once, empty:\n{body}"
+        );
+    }
+    let live = std::fs::read_to_string(config.join(".env.secrets")).unwrap();
+    assert!(
+        live.lines().any(|l| l == "DB_PASSWORD=keep-me"),
+        "laravel-rust: declaring APP_KEY rewrote an existing secret:\n{live}"
+    );
+    assert!(
+        !live.contains("REVERB"),
+        "laravel-rust: a Reverb secret was declared without the reverb feature:\n{live}"
+    );
+}
+
+/// The optional features are off unless asked for, and switching them off must
+/// leave nothing behind: no service, no compose file, and no conditional marker
+/// line in anything installed.
+#[test]
+fn laravel_rust_optional_features_are_off_by_default() {
+    let (project, _) = install_into_tempdir("laravel-rust", "web", &HashMap::new());
+    let root = project.path();
+
+    for (path, body) in installed_text_files(root) {
+        assert!(
+            !body.contains("mx:if") && !body.contains("mx:endif"),
+            "laravel-rust: a conditional marker survived into {path}"
+        );
+    }
+
+    let compose = std::fs::read_to_string(root.join("docker/compose/web.yml")).unwrap();
+    for absent in ["web-scheduler", "web-reverb", "storage.yml", "storage-init"] {
+        assert!(
+            !compose.contains(absent),
+            "laravel-rust: `{absent}` is in the default compose file:\n{compose}"
+        );
+    }
+    for absent in [
+        "docker/compose/storage.yml",
+        "docker/compose/storage.dev.yml",
+        "docker/.config/.env.storage",
+    ] {
+        assert!(
+            !root.join(absent).exists(),
+            "laravel-rust: {absent} was installed without the storage feature"
+        );
+    }
+
+    let env = std::fs::read_to_string(root.join("docker/.config/.env.web")).unwrap();
+    for needed in ["INERTIA_SSR=false", "MX_SCHEDULER=false", "MX_REVERB=false"] {
+        assert!(
+            env.lines().any(|l| l == needed),
+            "laravel-rust: .env.web should carry {needed} by default:\n{env}"
+        );
+    }
+    let dockerfile = std::fs::read_to_string(root.join("docker/dockerfiles/web/app")).unwrap();
+    assert!(
+        dockerfile.contains("RUN npm run build\n") && !dockerfile.contains("build:ssr"),
+        "laravel-rust: the default image must build the client bundle only"
+    );
+}
+
+/// Each feature brings exactly its own wiring.
+#[test]
+fn laravel_rust_each_feature_brings_its_own_wiring() {
+    let read = |root: &Path, rel: &str| {
+        std::fs::read_to_string(root.join(rel))
+            .unwrap_or_else(|e| panic!("laravel-rust: {rel} missing: {e}"))
+    };
+
+    let (p, _) = install_into_tempdir(
+        "laravel-rust",
+        "web",
+        &laravel_rust_features(&["scheduler"]),
+    );
+    let compose = read(p.path(), "docker/compose/web.yml");
+    assert!(
+        compose.contains("web-scheduler:") && compose.contains(r#"command: ["schedule:work"]"#),
+        "scheduler: no schedule:work service:\n{compose}"
+    );
+    assert!(
+        !compose.contains("web-reverb"),
+        "scheduler pulled in reverb"
+    );
+    assert!(read(p.path(), "docker/.config/.env.web").contains("MX_SCHEDULER=true"));
+
+    let (p, _) = install_into_tempdir("laravel-rust", "web", &laravel_rust_features(&["ssr"]));
+    let dockerfile = read(p.path(), "docker/dockerfiles/web/app");
+    assert!(
+        dockerfile.contains("RUN npm run build:ssr")
+            && !dockerfile.contains("RUN npm run build\n")
+            && dockerfile.contains("node bootstrap/ssr/app.js &"),
+        "ssr: the image must build and start the SSR bundle:\n{dockerfile}"
+    );
+    assert!(read(p.path(), "docker/.config/.env.web").contains("INERTIA_SSR=true"));
+
+    let (p, _) = install_into_tempdir("laravel-rust", "web", &laravel_rust_features(&["reverb"]));
+    let compose = read(p.path(), "docker/compose/web.yml");
+    let dev = read(p.path(), "docker/compose/web.dev.yml");
+    let env = read(p.path(), "docker/.config/.env.web");
+    let ws_rule = "-web-reverb.rule=Host(`${WEB_REVERB_ROUTER_HOST:-ws.web.localhost}`)";
+    assert!(
+        compose.contains("web-reverb:") && compose.contains(ws_rule) && dev.contains(ws_rule),
+        "reverb: both targets need a router on ws.<domain>"
+    );
+    assert!(
+        compose.contains("REVERB_HOST=web-reverb") && dev.contains("REVERB_HOST=127.0.0.1"),
+        "reverb: the app must publish to the service in production and to \
+         its own container in development"
+    );
+    assert!(
+        env.contains("REVERB_APP_SECRET=${WEB_REVERB_SECRET}")
+            && env.contains("VITE_REVERB_HOST=ws.web.localhost"),
+        "reverb: env wiring missing:\n{env}"
+    );
+    assert!(
+        read(p.path(), "docker/.config/.env.secrets.template")
+            .lines()
+            .any(|l| l == "WEB_REVERB_SECRET="),
+        "reverb: its secret must be declared for the generator"
+    );
+
+    let (p, _) = install_into_tempdir("laravel-rust", "web", &laravel_rust_features(&["storage"]));
+    let compose = read(p.path(), "docker/compose/web.yml");
+    assert!(
+        compose.contains("- ./storage.yml")
+            && compose.contains("../.config/.env.storage")
+            && compose.contains("storage-init:"),
+        "storage: the app must include and wait for the object store:\n{compose}"
+    );
+    let env = read(p.path(), "docker/.config/.env.storage");
+    for needed in [
+        "FILESYSTEM_DISK=s3",
+        "AWS_BUCKET=web",
+        "AWS_ENDPOINT=http://storage:4566",
+        "AWS_USE_PATH_STYLE_ENDPOINT=true",
+    ] {
+        assert!(
+            env.lines().any(|l| l == needed),
+            "storage: {needed} missing:\n{env}"
+        );
+    }
+    assert!(p.path().join("docker/compose/storage.yml").is_file());
+}
+
+/// `reverb` and `storage` need a Cargo feature on the app's own `laravel-rust`
+/// dependency. The install edits that one line, once, and leaves the rest of the
+/// manifest alone.
+#[test]
+fn laravel_rust_features_patch_the_apps_cargo_manifest() {
+    let manifest = "[package]\nname = \"web\"\n\n[dependencies]\n\
+        laravel-rust = { version = \"0.2\", features = [\"database-postgres\", \"redis\", \"sqs\"] }\n\
+        serde = { version = \"1\", features = [\"derive\"] }\n";
+    let mut options = laravel_rust_features(&["reverb", "storage"]);
+    options.insert(
+        "init_cmd".to_string(),
+        format!("mkdir -p {{{{SERVICE_NAME}}}} && printf '%s' '{manifest}' > {{{{SERVICE_NAME}}}}/Cargo.toml"),
+    );
+
+    let project = tempfile::tempdir().expect("setup: tempdir");
+    install_into(project.path(), "laravel-rust", "web", &options);
+    install_into(project.path(), "laravel-rust", "web", &options);
+
+    let cargo = std::fs::read_to_string(project.path().join("apps/web/Cargo.toml")).unwrap();
+    assert!(
+        cargo.contains(
+            r#"laravel-rust = { version = "0.2", features = ["database-postgres", "redis", "sqs", "reverb", "s3"] }"#
+        ),
+        "laravel-rust: Cargo features not added exactly once:\n{cargo}"
+    );
+    assert!(
+        cargo.contains(r#"serde = { version = "1", features = ["derive"] }"#),
+        "laravel-rust: another dependency's features were edited:\n{cargo}"
+    );
+}
+
+/// With everything switched on the assembled compose context still has to
+/// parse, in both the dev and the production shape.
+#[test]
+fn laravel_rust_with_every_feature_yields_compose_contexts_that_validate() {
+    if !compose_available() {
+        eprintln!("skipping: no usable `docker compose` on PATH");
+        return;
+    }
+
+    let options = laravel_rust_features(&["scheduler", "ssr", "reverb", "storage"]);
+    let (project, _) = install_into_tempdir("laravel-rust", "web", &options);
+    complete_project_like_mx_new(project.path());
+
+    for (path, body) in installed_text_files(project.path()) {
+        assert!(
+            !body.contains("mx:if") && !body.contains("mx:endif"),
+            "laravel-rust: a conditional marker survived into {path}"
+        );
+    }
+
+    let dev = dev_compose_context(project.path());
+    let prod: Vec<PathBuf> = dev
+        .iter()
+        .filter(|p| !p.to_string_lossy().ends_with(".dev.yml"))
+        .cloned()
+        .collect();
+
+    for (shape, files) in [("dev", &dev), ("production", &prod)] {
+        let mut cmd = std::process::Command::new("docker");
+        cmd.current_dir(project.path())
+            .args(["compose", "-p", "mx-conformance"]);
+        for f in files {
+            cmd.arg("-f").arg(f);
+        }
+        let out = cmd
+            .args(["--profile", "production-sidecars", "config", "--services"])
+            .output()
+            .expect("setup: run docker compose config");
+        assert!(
+            out.status.success(),
+            "laravel-rust: the {shape} compose context with every feature on does \
+             not validate:\n{}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+        let services = String::from_utf8_lossy(&out.stdout);
+        for expected in [
+            "web",
+            "web-queue",
+            "web-scheduler",
+            "web-reverb",
+            "storage",
+            "storage-init",
+        ] {
+            assert!(
+                services.lines().any(|l| l == expected),
+                "laravel-rust: service `{expected}` missing from the {shape} context:\n{services}"
+            );
+        }
+    }
 }
