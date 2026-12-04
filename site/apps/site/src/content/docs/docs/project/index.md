@@ -11,6 +11,7 @@ learned and what it got wrong, and the terms the whole thing ships under.
 
 | Page | What it is |
 |---|---|
+| [Releases](/docs/project/releases/) | What each release added and fixed, newest first |
 | [Known-broken lane](/docs/project/known-broken/) | Every open, testable defect, rendered from `tests/KNOWN_BROKEN.md` at build time |
 | [Research log &amp; backlog](/docs/project/research/) | What the research pipeline has done, and what is queued |
 | [License](/docs/project/license/) | Dual MIT / Apache-2.0 |

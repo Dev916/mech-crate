@@ -1,0 +1,60 @@
+---
+/**
+ * The release history, rendered from `src/data/releases.ts`.
+ *
+ * The same data gives the landing page its current version, and a test pins
+ * the first entry to the workspace version, so this page and the front page
+ * cannot disagree with each other or with what `mx --version` prints.
+ */
+import { RELEASES, RELEASES_URL } from '@/data/releases.ts';
+import { renderInline } from '@/loaders/lib/known-broken.ts';
+
+const releases = RELEASES.map((release) => ({
+  ...release,
+  url: `${RELEASES_URL}/tag/v${release.version}`,
+  summaryHtml: renderInline(release.summary),
+  highlightsHtml: release.highlights.map(renderInline),
+}));
+---
+
+{
+  releases.map((release, index) => (
+    <section class="release">
+      <h2 id={`v${release.version.replaceAll('.', '-')}`}>
+        {release.version}
+        {index === 0 && <span class="release__latest">latest</span>}
+      </h2>
+      <p class="release__meta">
+        <time datetime={release.date}>{release.date}</time> ·{' '}
+        <a href={release.url} rel="noopener">
+          release notes and downloads
+        </a>
+      </p>
+      <p set:html={release.summaryHtml} />
+      <ul>
+        {release.highlightsHtml.map((html) => (
+          <li set:html={html} />
+        ))}
+      </ul>
+    </section>
+  ))
+}
+
+<style>
+  .release__latest {
+    margin-inline-start: 0.6rem;
+    padding: 0.1rem 0.5rem;
+    border: 1px solid var(--sl-color-accent);
+    border-radius: 999px;
+    color: var(--sl-color-accent-high);
+    font-size: var(--sl-text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    vertical-align: middle;
+  }
+  .release__meta {
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+</style>

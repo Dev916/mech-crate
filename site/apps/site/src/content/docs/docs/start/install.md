@@ -72,7 +72,7 @@ mx --version
 mx doctor
 ```
 
-Pin a version with `MX_VERSION=0.1.3` in front of the command.
+Pin a version with `MX_VERSION=0.1.9` in front of the command. The [releases page](/docs/project/releases/) lists what each version carries.
 
 `mx --version` prints the crate version. `mx doctor` checks Docker, Compose and
 Make. Run inside a project, it also checks the folder contract and the service
@@ -111,7 +111,7 @@ command to resolve templates straight out of the checkout.
 mx self-update --check     # is a newer release out? (exit 10 when yes)
 mx self-update             # show the plan, confirm, apply
 mx self-update --yes       # no prompt
-mx self-update --to 0.1.2  # a specific version, up or down
+mx self-update --to 0.1.8  # a specific version, up or down
 mx self-update --rollback  # back to the previously installed release
 mx self-update --dry-run   # the plan only, nothing changes
 ```
@@ -133,7 +133,7 @@ background and, if a newer release exists, prints one line to stderr after the
 command's own output:
 
 ```
-mx 0.1.3 is available (you have 0.1.2). Run: mx self-update
+mx 0.1.9 is available (you have 0.1.8). Run: mx self-update
 ```
 
 It never delays a command (the check is a detached background process), never
@@ -148,8 +148,8 @@ check = false
 
 ```
 ~/.mech-crate/
-  releases/mx-v0.1.2/   # each installed release, exactly as packaged
-  current -> releases/mx-v0.1.2
+  releases/mx-v0.1.9/   # each installed release, exactly as packaged
+  current -> releases/mx-v0.1.9
   templates/            # refreshed from current/templates on every update
   version
 ~/.local/bin/mx      -> ~/.mech-crate/current/bin/mx

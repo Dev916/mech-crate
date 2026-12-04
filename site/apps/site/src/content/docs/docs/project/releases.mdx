@@ -1,0 +1,24 @@
+---
+title: Releases
+description: What each mx release added and fixed, newest first, with links to the published notes and binaries.
+sidebar:
+  order: 2
+---
+
+import ReleaseNotes from '@/components/ReleaseNotes.astro';
+
+Every release is published with signed-off notes, checksummed tarballs for
+macOS and Linux, and a Homebrew formula bump. This page condenses those notes.
+To move to the newest release:
+
+```bash
+mx self-update                  # an existing install
+mx upgrade                      # then, inside a project, adopt the newer scaffolding
+```
+
+`mx self-update` replaces the binary and its templates. `mx upgrade` is the
+separate, per-project step that brings a project's `Makefile`, `make/` and
+`scripts/` up to the templates you now have. See
+[Install](/docs/start/install/#keeping-mx-up-to-date) and [Upgrade](/docs/framework/upgrade/).
+
+<ReleaseNotes />

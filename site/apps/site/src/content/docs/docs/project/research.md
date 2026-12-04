@@ -2,7 +2,7 @@
 title: Research log & backlog
 description: The append-only record of every technique-research run, and the queue of topics waiting for one. Both are published as corpus documents.
 sidebar:
-  order: 3
+  order: 4
 ---
 
 The techniques corpus grows through a [research

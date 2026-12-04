@@ -2,7 +2,7 @@
 title: License
 description: 'MechCrate is dual-licensed under MIT or Apache-2.0, at your option: the standard Rust-ecosystem arrangement, including for contributions.'
 sidebar:
-  order: 4
+  order: 5
 ---
 
 MechCrate is **dual-licensed**. In the words of the repository's own README:
