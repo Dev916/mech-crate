@@ -12,4 +12,4 @@ mod engine;
 mod placeholder;
 
 pub use engine::TemplateEngine;
-pub use placeholder::expand_placeholders;
+pub use placeholder::{apply_conditionals, condition_holds, expand_placeholders, is_truthy};

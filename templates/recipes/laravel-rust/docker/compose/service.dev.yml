@@ -17,6 +17,15 @@ services:
       # Where the browser finds Vite: its own hostname on the mx router (see the
       # labels below). vite.config.mx.ts turns this into Vite's HMR settings.
       - MX_VITE_ORIGIN=http://${{{SERVICE_UPPER}}_VITE_ROUTER_HOST:-vite.{{DOMAIN}}}
+# mx:if REVERB
+      # Reverb runs inside this container in development.
+      - REVERB_HOST=127.0.0.1
+# mx:endif
+    # The app reads the Vite address out of public/hot too, to have Vite render
+    # pages when SSR is on. Inside this container that hostname has to mean
+    # "here", where Vite listens on the same port the router exposes.
+    extra_hosts:
+      - "${{{SERVICE_UPPER}}_VITE_ROUTER_HOST:-vite.{{DOMAIN}}}:127.0.0.1"
     volumes:
       # Source for the rebuild loop
       - ../../apps/{{SERVICE_NAME}}:/app
@@ -31,8 +40,9 @@ services:
       - {{SERVICE_NAME}}_cargo_build:/usr/local/cargo/build
       - {{SERVICE_NAME}}_cargo_registry:/usr/local/cargo/registry
     restart: "no"
-    # No ports here on purpose (bd:mech-crate-1a0): the router reaches 8000 and
-    # 5173 over the docker network, so nothing squats on a host port.
+    # No ports here on purpose (bd:mech-crate-1a0): the router reaches the app
+    # (8000) and Vite (80) over the docker network, so nothing squats on a host
+    # port.
     #
     # No healthcheck either: /up is down for the length of every recompile, and
     # Traefik drops a container from its table while it reports unhealthy, which
@@ -42,20 +52,37 @@ services:
     labels:
       # A second router for Vite. The page at {{DOMAIN}} loads its scripts and
       # opens its HMR websocket at this hostname, and the router forwards both
-      # to 5173 in this container. A second stack moves it with
+      # to Vite in this container. A second stack moves it with
       # `{{SERVICE_UPPER}}_VITE_ROUTER_HOST=vite.other.localhost make dev`.
       - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-vite.rule=Host(`${{{SERVICE_UPPER}}_VITE_ROUTER_HOST:-vite.{{DOMAIN}}}`)
       - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-vite.entrypoints=web
       - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-vite.service=${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-vite
-      - traefik.http.services.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-vite.loadbalancer.server.port=5173
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-vite.loadbalancer.server.port=80
+# mx:if REVERB
+      # And a third for Reverb, which in development is a process in this
+      # container rather than its own service.
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-reverb.rule=Host(`${{{SERVICE_UPPER}}_REVERB_ROUTER_HOST:-ws.{{DOMAIN}}}`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-reverb.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-reverb.service=${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-reverb
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-reverb.loadbalancer.server.port=8080
+# mx:endif
 
   # ------------------------------------------
-  # Queue worker: runs inside the app container in development (the `queue`
-  # process), so the standalone service stays off unless asked for with
-  # `--profile queue-container`
+  # Sidecars: in development the queue worker (and the scheduler and Reverb,
+  # when enabled) run as processes inside the app container, on the same
+  # rebuild loop. Their standalone production services stay off unless asked
+  # for with `--profile production-sidecars`
   # ------------------------------------------
   {{SERVICE_NAME}}-queue:
-    profiles: ["queue-container"]
+    profiles: ["production-sidecars"]
+# mx:if SCHEDULER
+  {{SERVICE_NAME}}-scheduler:
+    profiles: ["production-sidecars"]
+# mx:endif
+# mx:if REVERB
+  {{SERVICE_NAME}}-reverb:
+    profiles: ["production-sidecars"]
+# mx:endif
 
   # ------------------------------------------
   # PostgreSQL Database (Development)

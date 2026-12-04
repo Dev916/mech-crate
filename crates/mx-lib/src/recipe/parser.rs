@@ -101,6 +101,11 @@ pub struct RecipeOption {
     /// Valid choices (for enum-like options)
     #[serde(default)]
     pub choices: Option<Vec<String>>,
+
+    /// Question `mx add` asks for this option when it runs on a terminal and
+    /// the caller did not supply a value. Options without one are never asked.
+    #[serde(default)]
+    pub prompt: Option<String>,
 }
 
 /// Placeholder definition for template variables
@@ -173,6 +178,20 @@ pub struct PostInstall {
     /// Patterns to add to .gitignore
     #[serde(default)]
     pub gitignore: Vec<String>,
+
+    /// Keys the project's secrets file must carry. Each is appended empty, and
+    /// `scripts/generate-secrets.sh` (run by `make init`) fills it.
+    #[serde(default)]
+    pub secrets: Vec<SecretKey>,
+}
+
+/// A key to ensure in `docker/.config/.env.secrets`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SecretKey {
+    pub key: String,
+    /// Only ensure the key when this condition holds
+    #[serde(default)]
+    pub condition: Option<String>,
 }
 
 /// Post-install action types (union for backward compatibility)
@@ -220,6 +239,9 @@ pub struct RunAction {
     /// Human-readable description shown while the command runs
     #[serde(default)]
     pub description: Option<String>,
+    /// Only run the command when this condition holds
+    #[serde(default)]
+    pub condition: Option<String>,
 }
 
 impl Recipe {

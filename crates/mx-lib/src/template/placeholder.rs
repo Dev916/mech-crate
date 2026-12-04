@@ -70,6 +70,113 @@ pub fn expand_placeholders(input: &str, vars: &HashMap<String, String>) -> Strin
     out
 }
 
+/// Is `value` an affirmative option value (`true`, `yes`, `on`, `1`)?
+pub fn is_truthy(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "1" | "true" | "yes" | "on"
+    )
+}
+
+/// Evaluate a recipe condition against the placeholder values.
+///
+/// The condition is expanded first, so a recipe writes `"{{SCHEDULER}}"`; a
+/// leading `!` negates. Anything that does not expand to an affirmative value,
+/// including an unknown placeholder, is false.
+///
+/// ```
+/// # use std::collections::HashMap;
+/// # use mx_lib::template::condition_holds;
+/// let vars = HashMap::from([("SSR".to_string(), "true".to_string())]);
+/// assert!(condition_holds("{{SSR}}", &vars));
+/// assert!(!condition_holds("!{{SSR}}", &vars));
+/// assert!(!condition_holds("{{NOPE}}", &vars));
+/// ```
+pub fn condition_holds(condition: &str, vars: &HashMap<String, String>) -> bool {
+    let expanded = expand_placeholders(condition, vars);
+    let trimmed = expanded.trim();
+    match trimmed.strip_prefix('!') {
+        Some(rest) => !is_truthy(rest),
+        None => is_truthy(trimmed),
+    }
+}
+
+/// The directive on a conditional marker line, if `line` is one.
+enum Marker<'a> {
+    If { name: &'a str, negate: bool },
+    EndIf,
+}
+
+/// Parse `# mx:if NAME`, `# mx:if !NAME` and `# mx:endif` (also behind `//`).
+///
+/// The marker must be the whole line. The `mx:` prefix inside a comment keeps
+/// this out of the way of every renderer whose syntax a recipe payload carries.
+fn parse_marker(line: &str) -> Option<Marker<'_>> {
+    let t = line.trim();
+    let rest = t.strip_prefix('#').or_else(|| t.strip_prefix("//"))?.trim();
+    if rest == "mx:endif" {
+        return Some(Marker::EndIf);
+    }
+    let name = rest.strip_prefix("mx:if ")?.trim();
+    let (name, negate) = match name.strip_prefix('!') {
+        Some(n) => (n.trim(), true),
+        None => (name, false),
+    };
+    let valid = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    valid.then_some(Marker::If { name, negate })
+}
+
+/// Keep or drop the blocks between `# mx:if NAME` and `# mx:endif` marker lines.
+///
+/// A block is kept when the placeholder `NAME` holds an affirmative value
+/// (`# mx:if !NAME` inverts that). Marker lines themselves never reach the
+/// output, and blocks nest. A file with no markers, or with unbalanced ones, is
+/// returned untouched, so a payload that merely mentions the syntax cannot lose
+/// lines.
+///
+/// ```
+/// # use std::collections::HashMap;
+/// # use mx_lib::template::apply_conditionals;
+/// let on = HashMap::from([("SSR".to_string(), "true".to_string())]);
+/// let text = "a\n# mx:if SSR\nb\n# mx:endif\nc\n";
+/// assert_eq!(apply_conditionals(text, &on), "a\nb\nc\n");
+/// assert_eq!(apply_conditionals(text, &HashMap::new()), "a\nc\n");
+/// ```
+pub fn apply_conditionals(input: &str, vars: &HashMap<String, String>) -> String {
+    if !input.contains("mx:if ") {
+        return input.to_string();
+    }
+
+    let mut out = String::with_capacity(input.len());
+    // One entry per open block: is everything up to and including it kept?
+    let mut stack: Vec<bool> = Vec::new();
+    for line in input.split_inclusive('\n') {
+        match parse_marker(line) {
+            Some(Marker::If { name, negate }) => {
+                let holds = vars.get(name).is_some_and(|v| is_truthy(v)) != negate;
+                let parent = stack.last().copied().unwrap_or(true);
+                stack.push(parent && holds);
+            }
+            Some(Marker::EndIf) => {
+                if stack.pop().is_none() {
+                    return input.to_string();
+                }
+            }
+            None => {
+                if stack.last().copied().unwrap_or(true) {
+                    out.push_str(line);
+                }
+            }
+        }
+    }
+
+    if stack.is_empty() {
+        out
+    } else {
+        input.to_string()
+    }
+}
+
 /// A parsed `{{ NAME }}` tag.
 struct Tag<'a> {
     /// The identifier between the braces.
@@ -234,5 +341,53 @@ mod tests {
     fn empty_var_map_is_a_no_op() {
         let src = "apps/{{SERVICE_NAME}}";
         assert_eq!(expand_placeholders(src, &HashMap::new()), src);
+    }
+}
+
+#[cfg(test)]
+mod conditional_tests {
+    use super::*;
+
+    fn vars(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn blocks_nest_and_negate() {
+        let text = "top\n# mx:if A\na\n  // mx:if !B\n  a-not-b\n  // mx:endif\n# mx:endif\nend\n";
+        assert_eq!(
+            apply_conditionals(text, &vars(&[("A", "true")])),
+            "top\na\n  a-not-b\nend\n"
+        );
+        assert_eq!(
+            apply_conditionals(text, &vars(&[("A", "yes"), ("B", "1")])),
+            "top\na\nend\n"
+        );
+        assert_eq!(
+            apply_conditionals(text, &vars(&[("B", "true")])),
+            "top\nend\n"
+        );
+    }
+
+    #[test]
+    fn unbalanced_markers_leave_the_file_untouched() {
+        for text in ["# mx:if A\nx\n", "x\n# mx:endif\n"] {
+            assert_eq!(apply_conditionals(text, &vars(&[("A", "true")])), text);
+        }
+    }
+
+    #[test]
+    fn a_marker_must_be_the_whole_line() {
+        let text = "echo '# mx:if A' # not a marker\nkeep\n";
+        assert_eq!(apply_conditionals(text, &HashMap::new()), text);
+    }
+
+    #[test]
+    fn a_last_line_without_a_newline_survives() {
+        let text = "# mx:if A\nx\n# mx:endif\ntail";
+        assert_eq!(apply_conditionals(text, &HashMap::new()), "tail");
     }
 }

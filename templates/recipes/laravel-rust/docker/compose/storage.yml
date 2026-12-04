@@ -1,0 +1,59 @@
+# Object storage - Baseline (Production-shaped, local)
+# An S3-compatible emulator for this stack, the same image the mx AWS lane uses
+# (`infra/aws`). App containers reach it as http://storage:4566; the workstation
+# reaches it through the mx router. On a real deployment, point the AWS_*
+# variables in docker/.config/.env.storage at a real bucket and drop this file
+# from the stack.
+
+services:
+  storage:
+    image: ${STORAGE_EMULATOR_IMAGE:-floci/floci:2.5.0}
+    environment:
+      # The emulator reads <label>.<its own host> as a virtual-hosted bucket and
+      # defaults that host to "localhost", so behind the router it must be told
+      # the hostname it is reached by.
+      FLOCI_HOSTNAME: ${STORAGE_ROUTER_HOST:-storage.{{DOMAIN}}}
+      FLOCI_STORAGE_MODE: hybrid
+      FLOCI_STORAGE_PERSISTENT_PATH: /app/data
+      FLOCI_SERVICES_UI_ENABLED: "false"
+    volumes:
+      - storage_data:/app/data
+    networks:
+      - default
+      - devmesh-traefik
+    healthcheck:
+      # The image carries bash and coreutils but no curl or wget, so the probe
+      # is a TCP connect to the API port.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/4566"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-storage.rule=Host(`${STORAGE_ROUTER_HOST:-storage.{{DOMAIN}}}`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-storage.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-storage.service=${COMPOSE_PROJECT_NAME}-storage
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-storage.loadbalancer.server.port=4566
+      - traefik.docker.network=devmesh-traefik
+    restart: unless-stopped
+
+  # One-shot: make sure the bucket exists, then exit. App services wait for it.
+  storage-init:
+    image: amazon/aws-cli:2.31.0
+    env_file:
+      - ../.config/.env.storage
+    entrypoint: ["sh", "-c"]
+    command:
+      - aws s3api head-bucket --bucket "$$AWS_BUCKET" 2>/dev/null || aws s3 mb "s3://$$AWS_BUCKET"
+    depends_on:
+      storage:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  storage_data:
+
+networks:
+  devmesh-traefik:
+    external: true

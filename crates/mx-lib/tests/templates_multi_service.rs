@@ -662,3 +662,85 @@ fn build_script_tolerates_short_argv_and_forwards_extra_args() {
         assert_eq!(operands_after_file(&call), want, "build.sh {argv}: {call}");
     }
 }
+
+// ── `make prod`: build, clean context, every service (bd:mech-crate-r6b) ─────
+
+/// `make up` straight after `make dev` runs the development stack again: it
+/// starts whatever image is already tagged (dev and production targets share a
+/// tag, bd:mech-crate-6p7) and folds the saved dev override back into the
+/// compose context. `make prod` is the target that actually switches modes, so
+/// pin the three things that make it one: it tears the running stack down
+/// first, it uses base compose files only, and it builds.
+#[test]
+fn make_prod_after_make_dev_builds_from_base_files_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("shop");
+    scaffold_project(&root, &["api", "site"]);
+    let stub = stub_docker(&root);
+
+    run_ok(&root, Some(&stub), "make dev s=api");
+    run_ok(&root, Some(&stub), "make prod s=api");
+
+    let calls = compose_calls(&root);
+    let last_up = calls
+        .iter()
+        .rfind(|c| c.contains(" up -d"))
+        .unwrap_or_else(|| panic!("no `up -d` call recorded:\n{}", calls.join("\n")));
+
+    assert!(
+        last_up.contains("--build"),
+        "make prod must build, or it runs whatever image is already tagged: {last_up}"
+    );
+    assert!(
+        last_up.contains("-f docker/compose/api.yml") && !last_up.contains(".dev.yml"),
+        "make prod must not carry the dev override saved by `make dev`: {last_up}"
+    );
+    assert!(
+        !last_up.contains("site"),
+        "only the selected service's files may be used: {last_up}"
+    );
+    assert!(
+        last_up.trim_end().ends_with("--build"),
+        "make prod starts every service the selected files define, so no \
+         service operand may follow the flags: {last_up}"
+    );
+    assert!(
+        last_up.contains("-p shop "),
+        "make prod must pin this project's compose name: {last_up}"
+    );
+
+    let down_before = calls
+        .iter()
+        .position(|c| c.contains(" down "))
+        .zip(calls.iter().rposition(|c| c.contains(" up -d")));
+    assert!(
+        matches!(down_before, Some((down, up)) if down < up),
+        "make prod must take the running stack down before starting:\n{}",
+        calls.join("\n")
+    );
+}
+
+/// With no `s=`, production mode covers the whole project.
+#[test]
+fn make_prod_without_a_service_covers_every_base_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("shop");
+    scaffold_project(&root, &["api", "site"]);
+    let stub = stub_docker(&root);
+
+    run_ok(&root, Some(&stub), "make prod");
+
+    let calls = compose_calls(&root);
+    let up = calls
+        .iter()
+        .rfind(|c| c.contains(" up -d"))
+        .unwrap_or_else(|| panic!("no `up -d` call recorded:\n{}", calls.join("\n")));
+    for expected in [
+        "-f docker/compose/api.yml",
+        "-f docker/compose/site.yml",
+        "--build",
+    ] {
+        assert!(up.contains(expected), "`{expected}` missing from: {up}");
+    }
+    assert!(!up.contains(".dev.yml"), "dev overrides leaked into: {up}");
+}

@@ -178,6 +178,88 @@ The `recipe.json` file is the heart of a recipe—it defines how templates are p
 | `camel` | camelCase | `myService` |
 | `pascal` | PascalCase | `MyService` |
 
+### Optional features: conditions, conditional blocks, prompts
+
+A recipe can ship wiring that is off unless the user asks for it. Four pieces
+work together (the `laravel-rust` recipe uses all of them):
+
+1. **A boolean option with a `prompt`.** `mx add` asks the question on a
+   terminal when the option was not given; `--no-prompt`, a pipe, CI and agents
+   get the default. `--with scheduler,ssr` is shorthand for
+   `--opt scheduler=true --opt ssr=true`, and an unknown name is an error.
+
+   ```json
+   "options": {
+     "scheduler": {
+       "default": "false",
+       "choices": ["true", "false"],
+       "description": "Run the task scheduler",
+       "prompt": "Run the task scheduler?"
+     }
+   },
+   "placeholders": {
+     "SCHEDULER": { "source": "option:scheduler", "transform": "ssr_bool" }
+   }
+   ```
+
+   The `ssr_bool` transform normalises `true/yes/on/1` to `true` and everything
+   else to `false`, so the placeholder is safe to print into an env file.
+
+2. **`condition` on a template mapping** installs a whole file only when the
+   condition holds. The condition is expanded, then read as a boolean; a
+   leading `!` negates.
+
+   ```json
+   { "from": "docker/compose/storage.yml", "to": "docker/compose/storage.yml", "condition": "{{STORAGE}}" }
+   ```
+
+3. **Conditional blocks inside a file.** A line that is exactly `# mx:if NAME`
+   (or `// mx:if NAME`) opens a block, `# mx:endif` closes it, `# mx:if !NAME`
+   inverts, and blocks nest. Marker lines never reach the installed file.
+   A file with unbalanced markers is installed untouched.
+
+   ```yaml
+   include:
+     - ./db.yml
+   # mx:if STORAGE
+     - ./storage.yml
+   # mx:endif
+   ```
+
+   This is not a template engine: there are no expressions and no `else`, and
+   the `mx:` prefix inside a comment keeps it clear of Blade, Vue, Jinja and
+   Zola syntax in app sources. Write the marker at column 0 so it is obviously
+   not part of the YAML or Dockerfile around it.
+
+4. **`post_install.secrets`** declares keys the project's secrets file must
+   carry. Each is appended empty to `docker/.config/.env.secrets.template` (and
+   to `.env.secrets` when it exists); `scripts/generate-secrets.sh` fills empty
+   credentials on the next `make init`, which `make dev`, `make up` and
+   `make prod` all run. An existing value is never touched. Name the key so the
+   generator recognises it: `APP_KEY` and `*_APP_KEY` get a `base64:` key,
+   names containing `PASSWORD`, `SECRET`, `TOKEN`, `SALT` or ending in `KEY`
+   get 32 random characters.
+
+   ```json
+   "post_install": {
+     "secrets": [
+       { "key": "APP_KEY" },
+       { "key": "{{SERVICE_UPPER}}_REVERB_SECRET", "condition": "{{REVERB}}" }
+     ],
+     "run": [
+       { "command": "...", "cwd": "apps/{{SERVICE_NAME}}", "condition": "{{REVERB}}" }
+     ]
+   }
+   ```
+
+   `post_install.run` takes the same `condition`. A failing command is logged
+   and does not abort the install, so make it idempotent and make it exit 0
+   when its target file is not there.
+
+Test both shapes: the conformance suite installs every recipe with defaults,
+so add a test that installs with the features on and runs
+`docker compose config` over the result.
+
 ### Important Rules
 
 1. **Placeholders in file content only**: Use `{{PLACEHOLDER}}` in file contents

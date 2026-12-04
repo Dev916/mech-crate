@@ -1,0 +1,5 @@
+# Object storage - Development Overrides
+
+services:
+  storage:
+    restart: "no"

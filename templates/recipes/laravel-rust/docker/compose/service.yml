@@ -10,6 +10,9 @@
 include:
   - ./db.yml
   - ./redis.yml
+# mx:if STORAGE
+  - ./storage.yml
+# mx:endif
 
 services:
   # ------------------------------------------
@@ -25,6 +28,9 @@ services:
       - ../.config/.env.shared
       - ../.config/.env.secrets
       - ../.config/.env.{{SERVICE_NAME}}
+# mx:if STORAGE
+      - ../.config/.env.storage
+# mx:endif
     # No DATABASE_URL here on purpose (bd:mech-crate-q1w): the compose CLI cannot
     # interpolate `${DB_*}` out of an env_file layer, and an `environment:` entry
     # outranks every env_file layer. `.env.{{SERVICE_NAME}}` carries the literal
@@ -36,6 +42,11 @@ services:
     environment:
       - APP_ENV=production
       - APP_DEBUG=false
+# mx:if REVERB
+      # Where the app publishes broadcasts: the Reverb service, over the
+      # compose network. Browsers use the router hostname instead (VITE_REVERB_*).
+      - REVERB_HOST={{SERVICE_NAME}}-reverb
+# mx:endif
     volumes:
       - {{SERVICE_NAME}}_storage:/app/storage
     networks:
@@ -46,6 +57,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+# mx:if STORAGE
+      storage-init:
+        condition: service_completed_successfully
+# mx:endif
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8000/up"]
       interval: 30s
@@ -84,9 +99,15 @@ services:
       - ../.config/.env.shared
       - ../.config/.env.secrets
       - ../.config/.env.{{SERVICE_NAME}}
+# mx:if STORAGE
+      - ../.config/.env.storage
+# mx:endif
     environment:
       - APP_ENV=production
       - APP_DEBUG=false
+# mx:if REVERB
+      - REVERB_HOST={{SERVICE_NAME}}-reverb
+# mx:endif
     volumes:
       - {{SERVICE_NAME}}_storage:/app/storage
     depends_on:
@@ -95,6 +116,79 @@ services:
     # The image's HEALTHCHECK probes the HTTP port, which a worker never opens.
     healthcheck:
       disable: true
+# mx:if SCHEDULER
+
+  # ------------------------------------------
+  # Scheduler
+  # ------------------------------------------
+  # `schedule:work` runs `schedule:run` at the top of every minute, which is
+  # what a cron entry would do on a plain server. Run exactly one of these:
+  # tasks are not de-duplicated across schedulers unless they are marked
+  # `on_one_runner`.
+  {{SERVICE_NAME}}-scheduler:
+    build:
+      context: ../..
+      dockerfile: docker/dockerfiles/{{SERVICE_NAME}}/app
+      target: production
+    command: ["schedule:work"]
+    restart: unless-stopped
+    env_file:
+      - ../.config/.env.shared
+      - ../.config/.env.secrets
+      - ../.config/.env.{{SERVICE_NAME}}
+# mx:if STORAGE
+      - ../.config/.env.storage
+# mx:endif
+    environment:
+      - APP_ENV=production
+      - APP_DEBUG=false
+# mx:if REVERB
+      - REVERB_HOST={{SERVICE_NAME}}-reverb
+# mx:endif
+    volumes:
+      - {{SERVICE_NAME}}_storage:/app/storage
+    depends_on:
+      {{SERVICE_NAME}}:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+# mx:endif
+# mx:if REVERB
+
+  # ------------------------------------------
+  # Reverb WebSocket server
+  # ------------------------------------------
+  # Speaks the Pusher protocol on 8080 and needs neither the database nor
+  # sessions. Browsers connect through the router at ws.{{DOMAIN}}; the app
+  # publishes to it over the compose network. The framework documents Reverb
+  # as a local server: on a real deployment use a managed one.
+  {{SERVICE_NAME}}-reverb:
+    build:
+      context: ../..
+      dockerfile: docker/dockerfiles/{{SERVICE_NAME}}/app
+      target: production
+    command: ["reverb:start"]
+    restart: unless-stopped
+    env_file:
+      - ../.config/.env.shared
+      - ../.config/.env.secrets
+      - ../.config/.env.{{SERVICE_NAME}}
+    environment:
+      - APP_ENV=production
+      - APP_DEBUG=false
+    networks:
+      - default
+      - devmesh-traefik
+    healthcheck:
+      disable: true
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-reverb.rule=Host(`${{{SERVICE_UPPER}}_REVERB_ROUTER_HOST:-ws.{{DOMAIN}}}`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-reverb.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-reverb.service=${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-reverb
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-reverb.loadbalancer.server.port=8080
+      - traefik.docker.network=devmesh-traefik
+# mx:endif
 
 volumes:
   {{SERVICE_NAME}}_storage:
