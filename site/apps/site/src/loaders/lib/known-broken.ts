@@ -173,7 +173,11 @@ export function renderInline(text: string): string {
   });
 
   let html = escapeHtml(held)
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>')
+    // The URL lands in an attribute, so it may not contain a quote or an angle
+    // bracket. `escapeHtml` has already turned those into entities by this
+    // point; excluding `&` from nothing here is deliberate (query strings), and
+    // the entity forms are harmless inside the attribute.
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)"'<>]+)\)/g, '<a href="$2">$1</a>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/\*([^*]+)\*/g, '<em>$1</em>');
 
@@ -185,5 +189,11 @@ export function renderInline(text: string): string {
 }
 
 function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Quotes too: rendered text is also placed inside attributes (link hrefs).
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }

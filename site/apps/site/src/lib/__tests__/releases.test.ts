@@ -110,4 +110,16 @@ describe('release notes rendering', () => {
     expect(html).toContain('<li>first line continues &lt;script&gt;alert(1)&lt;/script&gt;</li>');
     expect(html).not.toContain('<script>');
   });
+
+  it('cannot be made to break out of a link attribute', () => {
+    const html = renderNotes('- [x](https://example.test/"onmouseover="alert(1)) and "quoted" text');
+    // The quote must reach the page as an entity, inside the href value, so no
+    // second attribute can start.
+    expect(html).not.toMatch(/"\s*onmouseover\s*=/);
+    expect(html).toContain('href="https://example.test/&quot;onmouseover=&quot;alert(1"');
+    expect(html).toContain('&quot;quoted&quot;');
+    expect(renderNotes('[ok](https://example.test/a?b=1&c=2)')).toBe(
+      '<p><a href="https://example.test/a?b=1&amp;c=2">ok</a></p>'
+    );
+  });
 });
