@@ -259,7 +259,7 @@ Scope remains the companion control. The Amazon Q extension incident began with 
 | Base64; hex | found | missed |
 | Base64 applied twice | found | missed |
 | Split across two assignments; reversed; a space between each character | missed | missed |
-| Password inside a `postgres://user:pass@host` URL | missed | missed |
+| Password embedded in a Postgres connection URL (the `user:password@` part before the host) | missed | missed |
 
 The Copilot coding agent's pre-push scan was defeated by base64 in the field, per the researcher [8]. Masking and scanning therefore reduce accidental exposure and do not constrain an agent that has been told to hide a value.
 
