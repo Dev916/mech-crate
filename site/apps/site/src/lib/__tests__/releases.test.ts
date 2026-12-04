@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { LATEST_RELEASE, RELEASES } from '../../data/releases.ts';
+import { LATEST_RELEASE, RELEASES } from '../releases.ts';
 import { defaultRepoRoot } from '../../loaders/lib/sources.ts';
 
 /** `[workspace.package] version` from the repository's root Cargo.toml. */
