@@ -19,7 +19,7 @@ import RecipeInstallFlow from '@/components/diagrams/RecipeInstallFlow.astro';
 import FolderContract from '@/components/diagrams/FolderContract.astro';
 import AiLoop from '@/components/diagrams/AiLoop.astro';
 
-import { LATEST_RELEASE } from '@/lib/releases.ts';
+import { releaseHistory } from '@/lib/releases.ts';
 import { homepageGraph, jsonLdScript } from '@/lib/jsonld.ts';
 import { OG_CARD_HEIGHT, OG_CARD_TYPE, OG_CARD_WIDTH, ogCardUrl } from '@/lib/og.ts';
 import { SITE_ORIGIN } from '@/loaders/lib/llms.ts';
@@ -33,6 +33,10 @@ const title = LANDING_TITLE;
 const description = LANDING_DESCRIPTION;
 
 const repo = GITHUB_REPO;
+
+// The newest published release, read at build time (the Cargo.toml version when
+// the release feed is unreachable). Never a hand-edited number.
+const { current: currentRelease } = await releaseHistory();
 
 // The landing page carries the three site-level entities (spec §4): the
 // Organization every docs page's `publisher` @id points back at, the WebSite,
@@ -212,8 +216,14 @@ const startCommand = [
               <a href="/docs/start/install/#supported-platforms">Platform matrix</a>
             </p>
             <p class="hero__note">
-              Current release: <strong>mx {LATEST_RELEASE.version}</strong>
-              (<time datetime={LATEST_RELEASE.date}>{LATEST_RELEASE.date}</time>).
+              Current release: <strong>mx {currentRelease.version}</strong>
+              {
+                currentRelease.date && (
+                  <>
+                    (<time datetime={currentRelease.date}>{currentRelease.date}</time>).
+                  </>
+                )
+              }
               <a href="/docs/project/releases/">What&rsquo;s new</a>
             </p>
 

@@ -103,6 +103,12 @@ permissions:
   contents: read
 
 env:
+  # The releases page and the landing page's "Current release" line are built
+  # from the public GitHub Releases feed of unyform-ai/mech-crate-releases
+  # (site/apps/site/src/lib/releases.ts). Unauthenticated, that API allows 60
+  # requests an hour per runner IP, which shared runners exhaust; any token
+  # lifts it. This is the job's own read-only token, used for nothing else.
+  RELEASES_API_TOKEN: ${{ github.token }}
   # 22, not 20, for two independent reasons — both worth stating because "just
   # use the current LTS" is the kind of choice that silently rots:
   #   1. It is what the site already runs on. `site/docker/dockerfiles/site/app`
@@ -334,7 +340,12 @@ jobs:
   deploy:
     name: deploy (mechcrate.dev)
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Pushes to main, and manual or release-triggered runs on main: release.yml
+    # dispatches this workflow after publishing, so the site shows a new
+    # version without a commit touching the site.
+    if: >-
+      github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
