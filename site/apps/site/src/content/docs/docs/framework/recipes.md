@@ -22,6 +22,7 @@ mx add api --recipe rust-api --domain api.localhost  # apply it
 |---|---|---|---|
 | `astro` | 2.0 | ✅ | Astro 5 with Vue 3 islands, SSR, shadcn-vue, PrimeVue, global state, Cloudflare deployment. Brings `db` and `redis`. |
 | `laravel` | 12.0 | ✅ | Laravel 12 + Octane (Swoole), Filament admin, Inertia.js SSR. Brings a worker, a scheduler, `db` and `redis`. |
+| `laravel-rust` | 0.2 | ✅ | Laravel for Rust (Axum + Tokio, Inertia + React) scaffolded by `laravel new --rust`. Brings a queue worker, `db` and `redis`; Vite HMR is routed on its own hostname. |
 | `nuxt` | 4.0 | ✅ | A Nuxt app scaffolded by `nuxi init`, with the Nitro server and a dependency-free `/api/health`. Standalone. |
 | `rust-api` | 1.0 | ✅ | Actix-web + SQLx, hexagonal architecture. Brings `db` and `redis`. |
 | `rust-leptos` | 1.0 | ✅ | Leptos SSR on Actix-web with shadcn-ui, actor model, Postgres and Redis. |
@@ -37,7 +38,10 @@ into it:
 mx add svc<recipe> --recipe <recipe> --domain svc<recipe>.localhost
 ```
 
-All seven exited `0` and landed their compose files, dockerfiles and env files.
+All seven recipes shipped at the time exited `0` and landed their compose files, dockerfiles and env files.
+`laravel-rust` was added on 2026-12-04 and measured the same way, then booted:
+`make dev` served the app and hot-reloaded it through the router, and the
+production target built and served it.
 This supersedes the ⚠️ markers the README carried for `laravel`, `rust-worker`
 and `zola`, which described a Tera templating defect that has since been fixed.
 
@@ -78,7 +82,7 @@ generation point every recipe shares: `make init` runs it, `make dev` runs
 
 ## Re-scaffolding: `force_init`
 
-`astro`, `nuxt` and `zola` run a framework initializer, and by default a second
+`astro`, `laravel-rust`, `nuxt` and `zola` run a framework initializer, and by default a second
 `mx add` over a service that already has an app skips it and says so. To start
 over from the framework's own starter:
 
@@ -124,7 +128,7 @@ run `npm ci` only when one exists and `npm install` otherwise.
 2. **Placeholders**: `{{SERVICE_NAME}}`, the port, the domain and the rest are
    substituted through every template.
 3. **Framework scaffold** (`init_app`, where a recipe declares one): `astro`,
-   `nuxt` and `zola` run the framework's own initializer here. `mx add` prints
+   `laravel-rust`, `nuxt` and `zola` run the framework's own initializer here. `mx add` prints
    `Scaffolding the app…` and then the command it used, or
    `Scaffolder skipped: <dir> already holds an app` when the target is not empty.
    This step comes *first*, so mx's own wiring layers on top of the starter files

@@ -1,0 +1,104 @@
+# ========================================
+# {{SERVICE_NAME}} - Laravel for Rust (Production)
+# ========================================
+# Traefik routes to this service via devmesh-traefik network
+
+# db + redis are part of this recipe's service set (see recipe.json `services`),
+# so the recipe ships their compose files next to this one and includes them
+# unconditionally. Compose's `include` has no `optional:` key: a missing sibling
+# is a hard error, not a skip (bd:mech-crate-eic).
+include:
+  - ./db.yml
+  - ./redis.yml
+
+services:
+  # ------------------------------------------
+  # HTTP server
+  # ------------------------------------------
+  {{SERVICE_NAME}}:
+    build:
+      context: ../..
+      dockerfile: docker/dockerfiles/{{SERVICE_NAME}}/app
+      target: production
+    restart: unless-stopped
+    env_file:
+      - ../.config/.env.shared
+      - ../.config/.env.secrets
+      - ../.config/.env.{{SERVICE_NAME}}
+    # No DATABASE_URL here on purpose (bd:mech-crate-q1w): the compose CLI cannot
+    # interpolate `${DB_*}` out of an env_file layer, and an `environment:` entry
+    # outranks every env_file layer. `.env.{{SERVICE_NAME}}` carries the literal
+    # that scripts/generate-secrets.sh resolved.
+    #
+    # In production the app only answers the APP_URL host (and its subdomains);
+    # any other Host header gets a 400. APP_URL comes from
+    # `.env.{{SERVICE_NAME}}`, so keep it in step with the Host rule below.
+    environment:
+      - APP_ENV=production
+      - APP_DEBUG=false
+    volumes:
+      - {{SERVICE_NAME}}_storage:/app/storage
+    networks:
+      - default
+      - devmesh-traefik
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8000/up"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    labels:
+      # Traefik keeps ONE router/service table per provider for the whole
+      # machine, so these names carry the compose project (bd:mech-crate-298);
+      # the compose CLI supplies COMPOSE_PROJECT_NAME from the project name it
+      # resolved. The hostname keeps its default; a second stack that scaffolded
+      # the same service name moves with
+      # `{{SERVICE_UPPER}}_ROUTER_HOST=other.localhost make dev`.
+      - traefik.enable=true
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}.rule=Host(`${{{SERVICE_UPPER}}_ROUTER_HOST:-{{DOMAIN}}}`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}.service=${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}.loadbalancer.server.port=8000
+      - traefik.docker.network=devmesh-traefik
+
+  # ------------------------------------------
+  # Queue worker
+  # ------------------------------------------
+  # Same image, different command. It starts once the HTTP service is healthy,
+  # because that service's entrypoint is what applies migrations (the default
+  # queue connection is the database). A worker runs the code it was built
+  # with, so it is rebuilt and restarted together with the server.
+  {{SERVICE_NAME}}-queue:
+    build:
+      context: ../..
+      dockerfile: docker/dockerfiles/{{SERVICE_NAME}}/app
+      target: production
+    command: ["queue:work"]
+    restart: unless-stopped
+    env_file:
+      - ../.config/.env.shared
+      - ../.config/.env.secrets
+      - ../.config/.env.{{SERVICE_NAME}}
+    environment:
+      - APP_ENV=production
+      - APP_DEBUG=false
+    volumes:
+      - {{SERVICE_NAME}}_storage:/app/storage
+    depends_on:
+      {{SERVICE_NAME}}:
+        condition: service_healthy
+    # The image's HEALTHCHECK probes the HTTP port, which a worker never opens.
+    healthcheck:
+      disable: true
+
+volumes:
+  {{SERVICE_NAME}}_storage:
+
+networks:
+  devmesh-traefik:
+    external: true

@@ -72,7 +72,7 @@ mx init                       # once per machine: installs ~/.mech-crate (templa
 mx router install && mx router up   # once per machine: global Traefik (§5)
 mx new my-app [--infra cloudflare]  # scaffold the project shell
 cd my-app
-mx add web --recipe=nuxt            # or: astro | laravel | rust-api | rust-leptos | rust-worker | zola
+mx add web --recipe=nuxt            # or: astro | laravel | laravel-rust | rust-api | rust-leptos | rust-worker | zola
 mx add api --recipe=rust-api --domain api.my-app.localhost
 make dev                            # up with hot reload
 # → http://web.localhost, http://api.my-app.localhost — NO ports

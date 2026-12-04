@@ -1,0 +1,79 @@
+# ========================================
+# {{SERVICE_NAME}} - Laravel for Rust (Development Overrides)
+# ========================================
+# Traefik routes to this service via devmesh-traefik network (no direct port exposure needed)
+
+services:
+  # ------------------------------------------
+  # App container: HTTP server + queue worker + Vite, the same three processes
+  # `laravel dev` starts on a host
+  # ------------------------------------------
+  {{SERVICE_NAME}}:
+    build:
+      target: development
+    environment:
+      - APP_ENV=local
+      - APP_DEBUG=true
+      # Where the browser finds Vite: its own hostname on the mx router (see the
+      # labels below). vite.config.mx.ts turns this into Vite's HMR settings.
+      - MX_VITE_ORIGIN=http://${{{SERVICE_UPPER}}_VITE_ROUTER_HOST:-vite.{{DOMAIN}}}
+    volumes:
+      # Source for the rebuild loop
+      - ../../apps/{{SERVICE_NAME}}:/app
+      # Uploads and logs land in the app's own storage/ on the host, not in the
+      # production volume
+      - ../../apps/{{SERVICE_NAME}}/storage:/app/storage
+      # Linux builds of everything the host may also have built for its own OS
+      - /app/node_modules
+      - {{SERVICE_NAME}}_cargo_target:/app/target
+      # The scaffold's .cargo/config.toml puts intermediate build output in
+      # $CARGO_HOME/build/laravel-rust
+      - {{SERVICE_NAME}}_cargo_build:/usr/local/cargo/build
+      - {{SERVICE_NAME}}_cargo_registry:/usr/local/cargo/registry
+    restart: "no"
+    # No ports here on purpose (bd:mech-crate-1a0): the router reaches 8000 and
+    # 5173 over the docker network, so nothing squats on a host port.
+    #
+    # No healthcheck either: /up is down for the length of every recompile, and
+    # Traefik drops a container from its table while it reports unhealthy, which
+    # would take the Vite route down with it.
+    healthcheck:
+      disable: true
+    labels:
+      # A second router for Vite. The page at {{DOMAIN}} loads its scripts and
+      # opens its HMR websocket at this hostname, and the router forwards both
+      # to 5173 in this container. A second stack moves it with
+      # `{{SERVICE_UPPER}}_VITE_ROUTER_HOST=vite.other.localhost make dev`.
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-vite.rule=Host(`${{{SERVICE_UPPER}}_VITE_ROUTER_HOST:-vite.{{DOMAIN}}}`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-vite.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-vite.service=${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-vite
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-{{SERVICE_SLUG}}-vite.loadbalancer.server.port=5173
+
+  # ------------------------------------------
+  # Queue worker: runs inside the app container in development (the `queue`
+  # process), so the standalone service stays off unless asked for with
+  # `--profile queue-container`
+  # ------------------------------------------
+  {{SERVICE_NAME}}-queue:
+    profiles: ["queue-container"]
+
+  # ------------------------------------------
+  # PostgreSQL Database (Development)
+  # ------------------------------------------
+  db:
+    ports:
+      # Ephemeral: see docker/compose/db.dev.yml for the discovery command.
+      - "${DB_HOST_PORT:-0}:5432"
+
+  # ------------------------------------------
+  # Redis (Development)
+  # ------------------------------------------
+  redis:
+    ports:
+      # Ephemeral: see docker/compose/redis.dev.yml for the discovery command.
+      - "${REDIS_HOST_PORT:-0}:6379"
+
+volumes:
+  {{SERVICE_NAME}}_cargo_target:
+  {{SERVICE_NAME}}_cargo_build:
+  {{SERVICE_NAME}}_cargo_registry:

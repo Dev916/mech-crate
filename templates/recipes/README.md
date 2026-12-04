@@ -102,6 +102,7 @@ Use `{{PLACEHOLDER}}` in any template file:
 |--------|-------------|
 | `astro` | Astro 4 + Vue 3 SSR + shadcn-vue + PrimeVue + Pinia + PostgreSQL + Redis |
 | `laravel` | Laravel 12 + Octane (Swoole) + Filament + Inertia |
+| `laravel-rust` | Laravel for Rust via `laravel new --rust`; recipe adds infra + Vite dev overlay |
 | `nuxt` | Nuxt app via `nuxi init`; recipe adds infra + health |
 | `rust-api` | Actix-web + SQLx (API only) |
 | `rust-leptos` | Leptos SSR + Actix + shadcn-ui + PostgreSQL + Redis |

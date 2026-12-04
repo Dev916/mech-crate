@@ -136,7 +136,7 @@ All defined in `crates/mx-mcp-server/src/tools/mod.rs`; transport in `crates/mx-
 - Server root detection walks cwd / `~/dev/mech-crate` / `~/.mech-crate` looking for `bin/mx`; `--no-rag` disables the corpus arm (`crates/mx-mcp-server/src/mcp/server.rs`)
 
 ### Templates, recipes and the router
-- 7 recipes, each a directory with a `recipe.json` manifest plus payload: `laravel` (308 files), `astro` (48), `rust-leptos` (39), `rust-worker` (36), `zola` (32), `rust-api` (25), `nuxt` (19) (`templates/recipes/`)
+- 8 recipes, each a directory with a `recipe.json` manifest plus payload: `laravel` (308 files), `astro` (48), `rust-leptos` (39), `rust-worker` (36), `zola` (32), `rust-api` (25), `nuxt` (19), `laravel-rust` (8) (`templates/recipes/`)
 - Manifest schema — `name`, `title`, `version`, `features`, `services`, `options`, `placeholders` (`source` + `transform` ∈ slug/upper/rust_crate/ssr_bool), `init_app`, `directories`, `templates` (with a `common://` namespace for shared payload), `post_install` (create_files/rename/chmod/gitkeep/run/gitignore), `next_steps`, `notes` (`crates/mx-lib/src/recipe/parser.rs`)
 - A strict key-allowlist validator catches fields serde would silently drop, enforced across every shipped recipe by a conformance test (`crates/mx-lib/src/recipe/validate.rs`, `crates/mx-lib/tests/recipes_conformance.rs`)
 - Substitution is a deliberately narrow custom parser, not a general template engine: only known bare identifiers inside doubled curly braces are expanded, Tera whitespace-control markers honoured, everything else (filters, statement blocks, unknown names) copied through byte-for-byte — written after Tera ate Blade/Vue/Zola sources (`crates/mx-lib/src/template/placeholder.rs`)

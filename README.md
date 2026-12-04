@@ -166,13 +166,14 @@ No hand edit in between. `make init` generates the development credentials the d
 |--------|--------|-----------------|
 | `astro` | ✅ | Full-stack Astro 5 with Vue 3 islands, SSR, shadcn-vue, PrimeVue, global state, Cloudflare deployment |
 | `laravel` | ✅ | Laravel 12 + Octane (Swoole) with Filament admin & Inertia.js SSR frontend |
+| `laravel-rust` | ✅ | Laravel for Rust (Axum + Tokio, Inertia + React) scaffolded by `laravel new --rust`, with Postgres, Redis, a queue worker and Vite HMR through the router |
 | `nuxt` | ✅ | Nuxt app scaffolded by `nuxi init`, wired into the stack with the Nitro server and a dependency-free health endpoint |
 | `rust-api` | ✅ | Rust API service with Actix-web, SQLx, and hexagonal architecture |
 | `rust-leptos` | ✅ | Leptos SSR + Actix-web with shadcn-ui, actor model, PostgreSQL, and Redis |
 | `rust-worker` | ✅ | High-performance job worker with Redis pub/sub, PostgreSQL, and local LLM evaluation |
 | `zola` | ✅ | Zola static site generator — single binary, no dependencies |
 
-All seven recipes are apply-verified by the test suite (installer round-trip conformance tests), and the assembled dev config of every one of them has to pass `docker compose config` straight after `mx add` — a recipe may not reference a compose file it does not ship. Where a recipe declares a framework initializer (`astro`, `nuxt`, `zola`), `mx add` runs it, so the app arrives as the framework's own starter would make it with mx's wiring layered on top. Pass `--opt force_init=true` to start that app over: it deletes `apps/<service>/` and re-runs the initializer, so it is destructive by design.
+All eight recipes are apply-verified by the test suite (installer round-trip conformance tests), and the assembled dev config of every one of them has to pass `docker compose config` straight after `mx add` — a recipe may not reference a compose file it does not ship. Where a recipe declares a framework initializer (`astro`, `laravel-rust`, `nuxt`, `zola`), `mx add` runs it, so the app arrives as the framework's own starter would make it with mx's wiring layered on top. Pass `--opt force_init=true` to start that app over: it deletes `apps/<service>/` and re-runs the initializer, so it is destructive by design.
 
 **A recipe boots unaided.** `mx new`, `mx add <svc> --recipe <r>`, `make dev`, with no hand edit in between, for every recipe that brings Postgres with it. `scripts/init.sh` used to copy `.env.secrets.template` verbatim and leave `DB_USER` / `DB_PASSWORD` / `DB_NAME` empty, which Postgres refuses to start on. `scripts/generate-secrets.sh` is now the single generation point every recipe shares: `make init` runs it, `make dev` runs `make init`, and it fills only values that are still empty or still a placeholder, so it never rotates a credential out from under a running database. `REDIS_PASSWORD` stays blank on purpose, because the shipped Redis wants no auth. `make doctor` names any key still unset, and any value still holding a `${VAR}` reference that Compose cannot resolve from a sibling env file.
 
