@@ -105,6 +105,10 @@ minutes. `make install` installs to a system prefix instead and needs elevated
 permissions. Set `MECH_CRATE_ROOT` to the repository root when you want a
 command to resolve templates straight out of the checkout.
 
+mx keeps its global state (configuration, credentials, cached recipes, the
+router and installed releases) in `~/.mech-crate`. Set `MX_HOME` to use another
+directory; the CLI, the MCP server and the generated `make` targets all read it.
+
 ## Keeping mx up to date
 
 ```bash
