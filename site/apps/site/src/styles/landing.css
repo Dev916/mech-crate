@@ -465,6 +465,29 @@ code {
   }
 }
 
+/* Below about 384px the wordmark, three links and the theme toggle need more
+   room than the viewport has (380px), and the page scrolls sideways. Keep the
+   logo, hide the wordmark from sight only (it stays the link's accessible
+   name), and tighten the links. */
+@media (max-width: 24em) {
+  .brand span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .masthead__nav {
+    gap: 0.15rem;
+  }
+
+  .masthead__nav a {
+    padding-inline: 0.5rem;
+  }
+}
+
 /* -------------------------------------------------------------------- hero */
 
 .hero {
@@ -737,7 +760,7 @@ code {
   list-style: none;
   /* 19rem lands on three columns at full shell width, so the six cards split
      3 + 3 instead of stranding two on an orphan row. */
-  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
 }
 
 .gates li {
