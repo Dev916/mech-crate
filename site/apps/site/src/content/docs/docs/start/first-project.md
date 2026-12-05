@@ -138,10 +138,10 @@ make prod s=api         # take the stack down, rebuild the production target, st
 ```
 
 `make dev` and `make up` both build before they start, because the dev and
-production targets of a service share one image tag. But `make up s=api`
-straight after `make dev` reuses the compose files the dev run saved, dev
-override included, so it starts the development stack again. `make prod` takes
-the stack down, drops the dev override, rebuilds, and starts every service the selected compose files define, which brings a
+production targets of a service share one image tag, and `make up` never
+carries a dev override. `make up s=api` restarts only `api` in production mode
+and leaves the rest of the stack as it was. `make prod` takes the whole stack
+down, rebuilds, and starts every service the selected compose files define, which brings a
 recipe's sidecars (a queue worker, a scheduler) up with the app.
 
 Then:

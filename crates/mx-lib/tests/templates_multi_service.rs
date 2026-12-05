@@ -794,3 +794,94 @@ fn an_empty_mech_up_args_skips_the_build() {
     let dev = last_up_call(&root);
     assert!(!dev.contains("--build"), "the build must be skipped: {dev}");
 }
+
+// ── saved compose context (bd:mech-crate-svy) ────────────────────────────────
+
+/// `make up` is production mode: no dev overrides. The context saved by an
+/// earlier `make dev` lists the dev override files, and folding those back in
+/// made `make up s=api` start the development stack again.
+#[test]
+fn make_up_after_make_dev_drops_the_saved_dev_overrides() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("shop");
+    scaffold_project(&root, &["api", "site"]);
+    let stub = stub_docker(&root);
+
+    run_ok(&root, Some(&stub), "make dev s=\"api site\"");
+    run_ok(&root, Some(&stub), "make up s=api");
+
+    let up = last_up_call(&root);
+    assert!(!up.contains(".dev.yml"), "dev override leaked into: {up}");
+    // The rest of the saved context is kept, so logs/down still cover `site`.
+    for expected in ["-f docker/compose/api.yml", "-f docker/compose/site.yml"] {
+        assert!(up.contains(expected), "`{expected}` missing from: {up}");
+    }
+
+    // And `make dev` afterwards still gets its override back.
+    run_ok(&root, Some(&stub), "make dev s=api");
+    let dev = last_up_call(&root);
+    assert!(dev.contains("-f docker/compose/api.dev.yml"), "{dev}");
+}
+
+/// A docker stub that behaves like compose where it matters here: it lists
+/// `api` as the only service the context defines, and `stop`/`rm` fail for any
+/// other name ("no such service").
+fn stub_docker_knowing_only_api(dir: &Path) -> PathBuf {
+    let bin = dir.join("strict-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let log = dir.join("calls.log");
+    std::fs::write(
+        bin.join("docker"),
+        format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\n\
+             case \"$*\" in\n\
+               *'config --services'*) echo api ;;\n\
+               *' stop '*site*|*' rm '*site*) echo 'no such service: site' >&2; exit 1 ;;\n\
+             esac\nexit 0\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(bin.join("docker"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+    }
+    bin
+}
+
+/// `make dev s=site` stops `site` first, through the context an earlier run
+/// saved. When that context has never heard of `site`, compose rejects the
+/// stop and `make dev` died before starting anything. Only names the saved
+/// context defines are stopped.
+#[test]
+fn make_dev_for_a_service_the_saved_context_does_not_know_still_starts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("shop");
+    scaffold_project(&root, &["api", "site"]);
+    let stub = stub_docker_knowing_only_api(&root);
+
+    run_ok(&root, Some(&stub), "make dev s=api");
+    run_ok(&root, Some(&stub), "make dev s=site");
+
+    let calls = compose_calls(&root);
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c.contains(" stop ") && c.contains("site")),
+        "site is not in the saved context, so it must not be stopped:\n{}",
+        calls.join("\n")
+    );
+    let up = last_up_call(&root);
+    assert!(up.trim_end().ends_with("up -d --build site"), "{up}");
+
+    // A name the context does know is still stopped before the restart.
+    run_ok(&root, Some(&stub), "make dev s=api");
+    let calls = compose_calls(&root);
+    assert!(
+        calls.iter().any(|c| c.trim_end().ends_with("stop api")),
+        "api is in the saved context and must be stopped first:\n{}",
+        calls.join("\n")
+    );
+}

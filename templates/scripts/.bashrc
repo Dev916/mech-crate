@@ -336,6 +336,10 @@ compose_context_files() {
 
     # Fold in the context saved by previous runs (tmp/up/*.txt), one -f pair at a
     # time so a file already selected above is not repeated.
+    #
+    # Dev overrides in the saved context are kept only for a dev run. Without
+    # that, `make up s=<svc>` after a `make dev` inherited every .dev.yml the
+    # dev run saved and started the development stack again (bd:mech-crate-svy).
     shopt -s nullglob
     local ctx_file token prev=""
     for ctx_file in "$dir"/*.txt; do
@@ -343,7 +347,9 @@ compose_context_files() {
         # Intentionally unquoted: the saved context is a flat "-f a.yml -f b.yml".
         for token in $(cat "$ctx_file"); do
             if [ "$prev" = "-f" ]; then
-                files=$(mech_append_compose_file "$files" "$token")
+                if [ "$add_dev" = "true" ] || [[ "$token" != *.dev.yml ]]; then
+                    files=$(mech_append_compose_file "$files" "$token")
+                fi
             fi
             prev="$token"
         done
