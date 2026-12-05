@@ -4,9 +4,6 @@
 #
 # What `make up` does not do, and why this exists:
 #
-#   * It BUILDS. `make up` starts whatever image is already tagged, and the dev
-#     and production targets of a service share one tag, so `make up` straight
-#     after `make dev` runs the development image (bd:mech-crate-6p7).
 #   * It starts from a clean context. `make up s=<svc>` folds in the compose
 #     files saved by earlier runs, which after a `make dev` include the dev
 #     override. Here the running stack is taken down first (volumes are kept)
@@ -45,4 +42,4 @@ if [ -z "$files" ]; then
 fi
 
 # No service filter: everything the selected files define.
-MECH_UP_ARGS="--build" run_service_in_context "$files" ""
+run_service_in_context "$files" ""

@@ -137,10 +137,11 @@ To switch a project you have been developing into production mode, use
 make prod s=api         # take the stack down, rebuild the production target, start it
 ```
 
-`make up` starts whatever image is already tagged, and the dev and production
-targets of a service share a tag, so straight after `make dev` it runs the
-development image again. `make prod` rebuilds, drops the dev override, and
-starts every service the selected compose files define, which brings a
+`make dev` and `make up` both build before they start, because the dev and
+production targets of a service share one image tag. But `make up s=api`
+straight after `make dev` reuses the compose files the dev run saved, dev
+override included, so it starts the development stack again. `make prod` takes
+the stack down, drops the dev override, rebuilds, and starts every service the selected compose files define, which brings a
 recipe's sidecars (a queue worker, a scheduler) up with the app.
 
 Then:

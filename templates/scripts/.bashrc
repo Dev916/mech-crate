@@ -419,9 +419,15 @@ run_service_in_context() {
     # name, never the directory-derived default ("compose") every mx project
     # would otherwise share.
     #
-    # MECH_UP_ARGS carries extra `up` flags from the caller (scripts/prod.sh
-    # passes --build). Intentionally unquoted below: it is a flag list.
-    local up_args="${MECH_UP_ARGS:-}"
+    # `up` builds by default. The dev and production targets of a service
+    # share one image tag (<project>-<service>), so without --build compose
+    # starts whatever was tagged last, which may be the other target
+    # (bd:mech-crate-6p7). An unchanged target is a layer-cache hit.
+    #
+    # MECH_UP_ARGS replaces the default flag list; set it to the empty string
+    # (`MECH_UP_ARGS= make dev`) to start the tagged image without building.
+    # Intentionally unquoted below: it is a flag list.
+    local up_args="${MECH_UP_ARGS---build}"
     if [[ -n "${service:-}" ]]; then
         echo "docker compose -p $COMPOSE_PROJECT_NAME $deduplicated_files up -d $up_args $service"
         docker compose -p "$COMPOSE_PROJECT_NAME" $deduplicated_files up -d $up_args $service
