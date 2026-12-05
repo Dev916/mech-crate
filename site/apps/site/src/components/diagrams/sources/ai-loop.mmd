@@ -1,4 +1,4 @@
-%% The AI loop — how a technique reaches an agent, and how the corpus grows.
+%% The AI loop: how a technique reaches an agent, and how the corpus grows.
 %% Grounded in crates/mx-mcp-server/src/tools (rag_context), crates/mx-lib/src/
 %% corpus (embed + store), docs/development/*.md and the technique-research
 %% skill's PR-gated workflow.
@@ -9,7 +9,7 @@ flowchart TB
     accTitle: The MechCrate AI loop
     accDescr: A coding agent calls the mx MCP server, whose rag_context tool embeds the query and searches a pgvector store hosted on Neon or a local Postgres. The store is filled by mx rag ingest from the sixty-seven markdown docs under docs/development. Those docs are written and revised by a weekly research pipeline that opens a pull request; a human reviews and merges it, and only merged docs are ingested. The same docs are published to this site.
 
-    subgraph retrieve["retrieval — every agent turn"]
+    subgraph retrieve["retrieval: every agent turn"]
         direction LR
         agent["Coding agent<br/><small>any MCP client</small>"]
         mcp["mx MCP server<br/><small>mx_· make_· project_· rag_</small>"]
@@ -22,7 +22,7 @@ flowchart TB
 
     docs[/"docs/development/*.md<br/><small>67 frontmatter-typed docs</small>"/]
 
-    subgraph grow["growth — weekly, and PR-gated"]
+    subgraph grow["growth: weekly, and PR-gated"]
         direction LR
         sched["Weekly run<br/><small>or /technique-research</small>"]
         research["Research pass<br/><small>coverage → sources → draft</small>"]

@@ -1,4 +1,4 @@
-%% Ecosystem topology — one workstation-wide router, N mx projects, only a
+%% Ecosystem topology: one workstation-wide router, N mx projects, only a
 %% subset of services actually running. Grounded in docs/router.md and the
 %% traefik labels in site/docker/compose/site.yml.
 flowchart TB
@@ -7,11 +7,11 @@ flowchart TB
 
     browser["Browser<br/><small>api.localhost · admin.localhost · mechcrate.localhost</small>"]
 
-    subgraph router["mx router — one per workstation"]
+    subgraph router["mx router: one per workstation"]
         traefik["Traefik<br/><small>:80 · Host() rules read from container labels</small>"]
     end
 
-    subgraph mesh["devmesh-traefik — shared external Docker network"]
+    subgraph mesh["devmesh-traefik: shared external Docker network"]
         direction LR
 
         subgraph projA["project: acme"]
