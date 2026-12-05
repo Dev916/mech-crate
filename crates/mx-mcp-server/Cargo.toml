@@ -35,17 +35,11 @@ tracing-subscriber = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }
 
-# Process execution
-which = { workspace = true }
-
 # UUID for request IDs
 uuid = { workspace = true }
 
 # Time handling
 chrono = { workspace = true }
-
-# Glob patterns for file matching
-glob = { workspace = true }
 
 # Directory walking
 walkdir = { workspace = true }

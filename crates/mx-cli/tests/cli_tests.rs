@@ -2,13 +2,10 @@
 
 use std::process::Command;
 
-/// Get the mx binary path
-fn mx_binary() -> std::path::PathBuf {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop(); // Remove test binary name
-    path.pop(); // Remove deps
-    path.push("mx");
-    path
+/// The mx binary cargo built for this test run. `CARGO_BIN_EXE_mx` makes cargo
+/// build it first, so the suite passes in a fresh target directory.
+fn mx_binary() -> &'static str {
+    env!("CARGO_BIN_EXE_mx")
 }
 
 #[test]

@@ -12,7 +12,7 @@ categories = ["development-tools", "command-line-utilities"]
 
 [dependencies]
 # Internal crates
-mx-lib = { path = "../mx-lib", features = ["cli"] }
+mx-lib = { path = "../mx-lib" }
 
 # Async runtime
 tokio = { workspace = true }
