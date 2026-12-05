@@ -411,7 +411,7 @@ fn make_dev_with_a_service_list_starts_exactly_the_selected_pair() {
         "only the selected services may be started: {up}"
     );
     assert!(
-        up.trim_end().ends_with("up -d api site"),
+        up.trim_end().ends_with("up -d --build api site"),
         "both names must reach compose as service operands: {up}"
     );
     // Wave-1 invariant (bd:mech-crate-71u) holds for multi-service calls too.
@@ -442,7 +442,7 @@ fn make_dev_with_a_single_service_is_unchanged() {
         !up.contains("site"),
         "a single-service request must not pull in another service: {up}"
     );
-    assert!(up.trim_end().ends_with("up -d api"), "{up}");
+    assert!(up.trim_end().ends_with("up -d --build api"), "{up}");
     assert!(up.contains("-p single "), "{up}");
 }
 
@@ -743,4 +743,54 @@ fn make_prod_without_a_service_covers_every_base_file() {
         assert!(up.contains(expected), "`{expected}` missing from: {up}");
     }
     assert!(!up.contains(".dev.yml"), "dev overrides leaked into: {up}");
+}
+
+// ── dev and production share one image tag (bd:mech-crate-6p7) ───────────────
+
+fn last_up_call(root: &Path) -> String {
+    let calls = compose_calls(root);
+    calls
+        .iter()
+        .rfind(|c| c.contains(" up -d"))
+        .unwrap_or_else(|| panic!("no `up -d` call recorded:\n{}", calls.join("\n")))
+        .clone()
+}
+
+/// The dev and production targets of a service build to the same tag
+/// (`<project>-<service>`). Without `--build`, `up` starts whatever is tagged,
+/// so `make dev` after a production build ran the production image and the
+/// reverse. Both targets build, every time; the layer cache makes that cheap.
+#[test]
+fn make_dev_and_make_up_build_the_target_they_are_about_to_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("shop");
+    scaffold_project(&root, &["api"]);
+    let stub = stub_docker(&root);
+
+    run_ok(&root, Some(&stub), "make dev s=api");
+    let dev = last_up_call(&root);
+    assert!(
+        dev.contains(".dev.yml"),
+        "setup: dev override expected: {dev}"
+    );
+    assert!(dev.contains(" up -d --build"), "make dev must build: {dev}");
+
+    run_ok(&root, Some(&stub), "make down");
+    run_ok(&root, Some(&stub), "make up s=api");
+    let up = last_up_call(&root);
+    assert!(up.contains(" up -d --build"), "make up must build: {up}");
+}
+
+/// An explicitly empty MECH_UP_ARGS is the way to skip the build (no network,
+/// or an image that was loaded rather than built).
+#[test]
+fn an_empty_mech_up_args_skips_the_build() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("shop");
+    scaffold_project(&root, &["api"]);
+    let stub = stub_docker(&root);
+
+    run_ok(&root, Some(&stub), "MECH_UP_ARGS= make dev s=api");
+    let dev = last_up_call(&root);
+    assert!(!dev.contains("--build"), "the build must be skipped: {dev}");
 }

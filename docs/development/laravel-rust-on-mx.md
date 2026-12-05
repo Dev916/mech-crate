@@ -218,8 +218,8 @@ binary and the starter page's WebGPU dependency.
 
 `make prod s=<svc>` is the way to run this target. It takes the stack down,
 builds, and starts every service the base compose files define. `make up`
-starts whatever image is already tagged and folds the saved dev override back
-into the compose context, so after a `make dev` it runs the dev stack again.
+folds the saved dev override back into the compose context, so after a
+`make dev` it runs the dev stack again.
 
 Both compose and `make build` build from the project root, so every `COPY`
 names `apps/<svc>` and the Dockerfile-scoped `app.dockerignore` keeps the
@@ -338,9 +338,10 @@ context with every feature on validates in both shapes.
    `npm install`.
 8. **`/up` does not check the database.** It reports that the app booted. Do
    not use it as a dependency health signal.
-9. **`make up` after `make dev` reused the dev image** (existing mx issue
-   `mech-crate-6p7`: both targets share one image tag). Use `make prod`, which
-   rebuilds and drops the dev override.
+9. **`make up` after `make dev` reused the dev image** (mx issue
+   `mech-crate-6p7`: both targets share one image tag; since 0.1.10 `make dev`
+   and `make up` build before starting). `make up` still reuses the saved dev
+   override, so use `make prod` to switch modes.
 10. **A worker runs the code it was compiled with.** Rebuild and restart the
     queue service with every deploy. Renaming a job struct orphans queued jobs
     unless the job carries an explicit name.
