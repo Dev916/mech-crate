@@ -46,6 +46,9 @@ jobs:
       # The weekly research bot can exit 0 without opening a PR; this drives
       # scripts/research-weekly.sh with a stub claude and checks it notices.
       - run: scripts/tests/research-weekly-outcome.sh
+      # release.yml publishes release-notes/<version>.md as the release body;
+      # this fails a version bump that arrives without its notes file.
+      - run: scripts/tests/release-notes.sh
 
   test:
     name: test (nextest + doc-tests)

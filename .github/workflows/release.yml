@@ -69,6 +69,19 @@ jobs:
             exit 1
           fi
 
+      # The notes are published with the release (create-draft below), so a
+      # stable release without release-notes/<version>.md stops here, before
+      # the test gate and the builds. A prerelease gets a placeholder.
+      - name: A stable release must have its notes in the repository
+        env:
+          VERSION: ${{ steps.set.outputs.version }}
+        run: |
+          set -euo pipefail
+          if ! scripts/release-notes.sh "$VERSION" > /dev/null; then
+            echo "::error::no release notes for $VERSION; add release-notes/$VERSION.md (see release-notes/README.md)"
+            exit 1
+          fi
+
   # The release gate. Mirrors ci.yml's lint + test + coverage jobs (the
   # known-broken scoreboard lane is deliberately excluded — it is expected-red
   # and non-blocking, so it has no business in a release decision).
@@ -128,6 +141,7 @@ jobs:
       VERSION: ${{ needs.resolve-version.outputs.version }}
       TAG: ${{ needs.resolve-version.outputs.tag }}
     steps:
+      - uses: actions/checkout@v4
       - id: gate
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
@@ -153,13 +167,22 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             prerelease=(--prerelease)
           fi
-          # Idempotent: reuse an existing (draft) release for this tag.
-          if ! gh release view "$TAG" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+          # The release body is release-notes/<version>.md from this commit,
+          # so the release goes live with its notes and mechcrate.dev (which
+          # renders the published notes) is right on the first deploy.
+          scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+          # Idempotent: reuse an existing release for this tag, and bring its
+          # notes in line with the file.
+          if gh release view "$TAG" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release edit "$TAG" \
+              --repo "$RELEASES_REPO" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
             gh release create "$TAG" \
               --repo "$RELEASES_REPO" \
               --draft \
               --title "$TAG" \
-              --notes "Automated release for $TAG." \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
               "${prerelease[@]}"
           fi
 
