@@ -4,10 +4,10 @@
 #
 # What `make up` does not do, and why this exists:
 #
-#   * It starts from a clean context. `make up s=<svc>` folds in the compose
-#     files saved by earlier runs, which after a `make dev` include the dev
-#     override. Here the running stack is taken down first (volumes are kept)
-#     and only the base compose files are used.
+#   * It starts from a clean context. `make up s=<svc>` keeps the compose
+#     files saved by earlier runs and restarts only the named service. Here
+#     the running stack is taken down first (volumes are kept) and only the
+#     base compose files are used.
 #   * It starts every service those files define, not just the one named, so a
 #     recipe's sidecars (queue worker, scheduler) come up with the app.
 
