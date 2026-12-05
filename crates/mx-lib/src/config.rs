@@ -24,11 +24,9 @@ impl MechCrateConfig {
         Ok(Self { root })
     }
 
-    /// Get the default root directory (~/.mech-crate/)
+    /// Get the default root directory: `$MX_HOME`, or `~/.mech-crate/`
     pub fn default_root() -> Result<PathBuf> {
-        dirs::home_dir()
-            .map(|h| h.join(".mech-crate"))
-            .ok_or_else(|| crate::error::Error::Config("Could not determine home directory".into()))
+        crate::paths::home_dir()
     }
 
     /// Get the config directory (~/.mech-crate/config/)
@@ -96,7 +94,7 @@ mod tests {
     #[test]
     fn test_config_dirs() {
         let config = MechCrateConfig::new().unwrap();
-        assert!(config.root.ends_with(".mech-crate"));
+        assert_eq!(config.root, crate::paths::home_dir().unwrap());
         assert!(config.config_dir().ends_with("config"));
         assert!(config.recipes_dir().ends_with("recipes"));
     }

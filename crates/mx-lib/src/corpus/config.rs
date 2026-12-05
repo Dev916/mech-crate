@@ -110,7 +110,9 @@ struct RagConfigFile {
 }
 
 fn default_path() -> Option<PathBuf> {
-    dirs::home_dir().map(|h| h.join(".mech-crate/config/rag.toml"))
+    crate::paths::home_dir()
+        .ok()
+        .map(|h| h.join("config").join("rag.toml"))
 }
 
 impl RagConfig {

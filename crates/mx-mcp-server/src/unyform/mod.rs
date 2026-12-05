@@ -151,11 +151,7 @@ struct ApiErrorDetail {
 impl UnyformClient {
     /// Create a new Unyform client
     pub fn new() -> Self {
-        let config_dir = dirs::home_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(".mech-crate")
-            .join("config")
-            .join("unyform");
+        let config_dir = mech_crate_home().join("config").join("unyform");
 
         Self {
             client: Client::new(),
@@ -463,9 +459,7 @@ impl UnyformClient {
 
     /// Cache a recipe locally
     pub fn cache_recipe(&self, org: &str, recipe: &Recipe) -> Result<PathBuf, UnyformError> {
-        let recipes_dir = dirs::home_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(".mech-crate")
+        let recipes_dir = mech_crate_home()
             .join("recipes")
             .join(org)
             .join(&recipe.name)
@@ -500,10 +494,7 @@ impl UnyformClient {
 
     /// List cached recipes
     pub fn list_cached_recipes(&self) -> Result<Vec<(String, String, Vec<String>)>, UnyformError> {
-        let recipes_dir = dirs::home_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(".mech-crate")
-            .join("recipes");
+        let recipes_dir = mech_crate_home().join("recipes");
 
         let mut result = Vec::new();
 
@@ -548,10 +539,7 @@ impl UnyformClient {
 
     /// Clear cached recipes
     pub fn clear_cache(&self) -> Result<(), UnyformError> {
-        let recipes_dir = dirs::home_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(".mech-crate")
-            .join("recipes");
+        let recipes_dir = mech_crate_home().join("recipes");
 
         if recipes_dir.exists() {
             std::fs::remove_dir_all(&recipes_dir)?;
@@ -566,13 +554,9 @@ impl Default for UnyformClient {
     }
 }
 
-// Add dirs crate for home directory detection
-mod dirs {
-    use std::path::PathBuf;
-
-    pub fn home_dir() -> Option<PathBuf> {
-        std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from)
-    }
+/// The MechCrate home, resolved exactly as the CLI resolves it (`$MX_HOME`,
+/// else `~/.mech-crate`), so both clients share one session and one recipe
+/// cache.
+fn mech_crate_home() -> PathBuf {
+    mx_lib::home_dir().unwrap_or_else(|_| PathBuf::from(".mech-crate"))
 }

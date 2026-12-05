@@ -635,3 +635,47 @@ fn init_script_lets_the_environment_beat_the_credentials_files() {
         .expect("cf-init-app.sh must exit 0");
     assert_eq!(account, "env-acct");
 }
+
+/// `MX_HOME` relocates the mx home for the make modules (`MX_HOME ?=
+/// $(HOME)/.mech-crate`). The Rust side must resolve the same directory, or
+/// `mx infra inspect` and `make cf-vars` read different global files
+/// (mech-crate-qus).
+#[test]
+fn rust_and_make_agree_on_the_global_file_when_mx_home_is_set() {
+    let home = tempfile::tempdir().unwrap();
+    let mx_home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    template_project(project.path());
+
+    // A decoy under $HOME/.mech-crate, and the real file under $MX_HOME.
+    write_global_cf(
+        home.path(),
+        "CLOUDFLARE_ACCOUNT_ID=dummy-from-home\nCLOUDFLARE_API_TOKEN=dummy-home-token\n",
+    );
+    let infra = mx_home.path().join("config/infra");
+    std::fs::create_dir_all(&infra).expect("setup: MX_HOME infra dir");
+    std::fs::write(
+        infra.join("cloudflare.env"),
+        "CLOUDFLARE_ACCOUNT_ID=dummy-from-mx-home\nCLOUDFLARE_API_TOKEN=dummy-mx-home-token\n",
+    )
+    .expect("setup: MX_HOME cloudflare.env");
+
+    let mut make = Command::new("make");
+    make.arg("cf-vars");
+    let mut make = scrubbed(make, project.path(), home.path());
+    make.env("MX_HOME", mx_home.path());
+    let made = run(&mut make);
+    assert!(made.status.success(), "make cf-vars: {}", stderr_of(&made));
+    assert_eq!(
+        make_var(&made, "CLOUDFLARE_ACCOUNT_ID"),
+        "dummy-from-mx-home"
+    );
+
+    let out = run(mx_in(project.path(), home.path())
+        .env("MX_HOME", mx_home.path())
+        .args(["infra", "inspect", "cloudflare"]));
+    assert!(out.status.success(), "inspect: {}", stderr_of(&out));
+    let id = inspect_line(&out, "CLOUDFLARE_ACCOUNT_ID");
+    assert!(id.contains("dummy-from-mx-home"), "{id}");
+    assert!(id.contains("[global]"), "{id}");
+}
