@@ -278,9 +278,32 @@ fn update_applies_recipe_changes_and_never_overwrites_a_local_edit() {
     write(&fx.project.join(MAIN), "hello, edited here\n");
     write(&fx.recipe_file("app/main.txt"), "hello, edited upstream\n");
 
+    // Nothing is deleted unless the file is named: the recipe dropping a
+    // file is not permission to remove it from the project.
     let applied = fx.update(&no_options(), ApplyOptions::default());
 
     assert_eq!(applied.written, vec!["apps/api/health.txt", DOCKERFILE]);
+    assert!(applied.removed.is_empty());
+    let skipped: Vec<&str> = applied.skipped.iter().map(|s| s.path.as_str()).collect();
+    assert_eq!(skipped, vec!["apps/api/.gitignore", MAIN]);
+    assert!(applied.backups.is_empty());
+    assert!(fx.project.join("apps/api/.gitignore").exists());
+    let (_, _, statuses) = fx.plan(&no_options());
+    assert_eq!(
+        state_of(&statuses, "apps/api/.gitignore"),
+        FileState::RemovedFromRecipe,
+        "a kept file is offered again next time"
+    );
+
+    // Named, it goes.
+    let applied = fx.update(
+        &no_options(),
+        ApplyOptions {
+            delete: vec!["apps/api/.gitignore".to_string()],
+            ..ApplyOptions::default()
+        },
+    );
+    assert!(applied.written.is_empty());
     assert_eq!(applied.removed, vec!["apps/api/.gitignore"]);
     assert_eq!(applied.skipped.len(), 1);
     assert_eq!(applied.skipped[0].path, MAIN);
@@ -321,6 +344,7 @@ fn only_takes_one_file_from_the_recipe_and_backs_the_local_version_up() {
         ApplyOptions {
             force: false,
             only: vec![MAIN.to_string()],
+            delete: vec![],
         },
     );
 
@@ -346,6 +370,7 @@ fn only_takes_one_file_from_the_recipe_and_backs_the_local_version_up() {
         &ApplyOptions {
             force: false,
             only: vec!["README.md".to_string()],
+            delete: vec![],
         },
     )
     .unwrap_err()
@@ -365,6 +390,7 @@ fn force_resets_every_file_to_the_recipe_with_backups() {
         ApplyOptions {
             force: true,
             only: vec![],
+            delete: vec![],
         },
     );
 
@@ -428,6 +454,7 @@ fn a_service_with_no_lock_entry_is_compared_two_way_and_adopted_on_update() {
         ApplyOptions {
             force: false,
             only: vec![DOCKERFILE.to_string()],
+            delete: vec![],
         },
     );
     assert_eq!(fx.read(DOCKERFILE), "FROM scratch\nEXPOSE 8080\n");
@@ -553,6 +580,7 @@ fn update_refuses_symlinks_instead_of_following_them() {
             &ApplyOptions {
                 force: true,
                 only: vec![],
+                delete: vec![],
             },
         )
     };

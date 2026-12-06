@@ -246,7 +246,7 @@ That says who changed it:
 |---|---|---|
 | `recipe changed` | The recipe changed it; you did not | applies it |
 | `new in recipe` | The recipe renders a file it did not before | adds it |
-| `removed from recipe` | The recipe dropped it; you never changed it | removes it |
+| `removed from recipe` | The recipe dropped it; you never changed it | asks; keeps it by default |
 | `both changed` | You and the recipe both changed it | skips it |
 | `edited locally` | You changed it; the recipe did not | nothing to do |
 | `deleted locally` | You deleted it; the recipe did not change it | nothing to do |
@@ -256,6 +256,11 @@ the recipe's version with `mx recipes update api --only <path>`. `--force` takes
 the recipe's version of every file. Both keep your version as `<file>.bak`.
 `--dry-run` lists what would happen and writes nothing, and
 `mx recipes diff api --exit-code` exits 1 when the recipe has changes, for CI.
+
+`update` shows the plan and asks before it writes. In a script, where there is
+nobody to ask, pass `--yes`. A file the recipe dropped is never deleted on a
+plain yes: on a terminal you are asked about each one, and with `--yes` it is
+kept. Delete one by naming it: `mx recipes update api --only <path>`.
 
 Rendering runs no scaffolder and no command, so `diff` is safe to run at any
 time. Pass `--opt key=value` to compare against different options, for example

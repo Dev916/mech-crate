@@ -85,6 +85,9 @@ enum RecipesSubcommand {
         /// Apply only this file, whatever its state (repeatable; backed up if changed)
         #[arg(long, value_name = "PATH")]
         only: Vec<String>,
+        /// Apply without asking. Files the recipe dropped are kept
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
     /// Manage cached recipes
     Cache {
@@ -127,14 +130,17 @@ impl RecipesCommand {
                 dry_run,
                 force,
                 only,
+                yes,
             }) => self.update_service(
                 service,
                 recipe.as_deref(),
                 options,
                 *dry_run,
+                *yes,
                 ApplyOptions {
                     force: *force,
                     only: only.clone(),
+                    delete: Vec::new(),
                 },
             ),
             Some(RecipesSubcommand::Cache { action }) => {
@@ -465,7 +471,8 @@ impl RecipesCommand {
         recipe: Option<&str>,
         options: &[String],
         dry_run: bool,
-        apply_options: ApplyOptions,
+        yes: bool,
+        mut apply_options: ApplyOptions,
     ) -> Result<()> {
         let plan = self.plan_service(service, recipe, options)?;
         self.print_plan_header(service, &plan);
@@ -475,6 +482,58 @@ impl RecipesCommand {
             println!();
             println!("Dry run: nothing written.");
             return Ok(());
+        }
+
+        // Nothing in the project changes without a yes: from `--yes`, or from
+        // the person at the terminal. A file the recipe dropped is asked about
+        // on its own, and is kept when nobody is there to ask.
+        let writes = plan
+            .statuses
+            .iter()
+            .filter(|s| apply_options.selects(s))
+            .count();
+        let dropped: Vec<&lock::FileStatus> = plan
+            .statuses
+            .iter()
+            .filter(|s| s.state == FileState::RemovedFromRecipe && !apply_options.selects(s))
+            .collect();
+        if writes > 0 || !dropped.is_empty() {
+            self.print_statuses(&plan.statuses);
+            println!();
+        }
+        if !yes && (writes > 0 || (!dropped.is_empty() && apply_options.only.is_empty())) {
+            use std::io::IsTerminal;
+            if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+                anyhow::bail!(
+                    "`mx recipes update` asks before it writes, and this is not a terminal. \
+                     Pass --yes to apply (see the plan first with --dry-run)."
+                );
+            }
+            if apply_options.only.is_empty() {
+                for status in &dropped {
+                    let delete = dialoguer::Confirm::new()
+                        .with_prompt(format!(
+                            "The recipe no longer has {}. Delete it from this project?",
+                            status.path
+                        ))
+                        .default(false)
+                        .interact()?;
+                    if delete {
+                        apply_options.delete.push(status.path.clone());
+                    }
+                }
+            }
+            let changes = writes + apply_options.delete.len();
+            if changes == 0 {
+                println!("Nothing to apply.");
+            } else if !dialoguer::Confirm::new()
+                .with_prompt(format!("Apply {changes} change(s) to this project?"))
+                .default(false)
+                .interact()?
+            {
+                println!("Nothing written.");
+                return Ok(());
+            }
         }
 
         let applied = lock::apply(
@@ -515,10 +574,22 @@ impl RecipesCommand {
             applied.skipped.len(),
             lock::LOCK_PATH
         );
-        if !applied.skipped.is_empty() {
+        let kept: Vec<&lock::FileStatus> = applied
+            .skipped
+            .iter()
+            .filter(|s| s.state == FileState::RemovedFromRecipe)
+            .collect();
+        if applied.skipped.len() > kept.len() {
             println!(
                 "Skipped files have local changes. Review them with `mx recipes diff {service}`, \
                  then apply one with `--only <path>` or all with `--force` (each is backed up to <file>.bak)."
+            );
+        }
+        if !kept.is_empty() {
+            println!(
+                "The recipe no longer has {} file(s) this project still holds; they were kept. \
+                 Delete one with `mx recipes update {service} --only <path>`.",
+                kept.len()
             );
         }
         if !applied.written.is_empty() || !applied.removed.is_empty() {

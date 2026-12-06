@@ -147,7 +147,18 @@ fn update_brings_in_a_recipe_change_and_keeps_a_local_edit() {
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(sandbox.read(DOCKERFILE), older, "a dry run writes nothing");
 
+    // Not a terminal and no --yes: there is nobody to ask, so nothing is written.
     let out = sandbox.mx(&["recipes", "update", "api"]);
+    let shown = text(&out);
+    assert!(!out.status.success(), "{shown}");
+    assert!(shown.contains("--yes"), "{shown}");
+    assert_eq!(
+        sandbox.read(DOCKERFILE),
+        older,
+        "a refused update writes nothing"
+    );
+
+    let out = sandbox.mx(&["recipes", "update", "api", "--yes"]);
     let shown = text(&out);
     assert!(out.status.success(), "{shown}");
     assert!(
@@ -179,7 +190,7 @@ fn a_service_with_no_lock_entry_needs_its_recipe_named() {
     assert!(text(&out).contains("differs"), "{}", text(&out));
 
     let out = sandbox.mx(&[
-        "recipes", "update", "api", "--recipe", "rust-api", "--only", DOCKERFILE,
+        "recipes", "update", "api", "--recipe", "rust-api", "--only", DOCKERFILE, "--yes",
     ]);
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(sandbox.read(DOCKERFILE), shipped);

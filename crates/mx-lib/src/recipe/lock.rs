@@ -534,14 +534,35 @@ pub struct ApplyOptions {
     /// Apply exactly these paths, whatever their state (with a backup when
     /// they have local changes), and nothing else.
     pub only: Vec<String>,
+    /// Files the recipe no longer renders (`RemovedFromRecipe`) that may be
+    /// deleted from the project. A file is never deleted just because the
+    /// recipe dropped it: someone has to name it here, or in `only`, or pass
+    /// `force`. One that is not named stays, and is reported again next time.
+    pub delete: Vec<String>,
+}
+
+impl ApplyOptions {
+    /// Whether `apply` acts on this file under these options.
+    pub fn selects(&self, status: &FileStatus) -> bool {
+        if status.state == FileState::InSync {
+            return false;
+        }
+        if !self.only.is_empty() {
+            return self.only.contains(&status.path);
+        }
+        self.force
+            || status.state.is_safe_to_apply()
+            || (status.state == FileState::RemovedFromRecipe && self.delete.contains(&status.path))
+    }
 }
 
 /// Bring a project's recipe-managed files up to the render, then record the
 /// new base in the lock.
 ///
-/// By default only files the project has not changed are touched. A file
-/// that is skipped keeps its old base in the lock (or none), so it is
-/// reported again next time.
+/// By default only files the project has not changed are touched, and no
+/// file is deleted (see [`ApplyOptions::delete`]). A file that is skipped
+/// keeps its old base in the lock (or none), so it is reported again next
+/// time.
 #[allow(clippy::too_many_arguments)]
 pub fn apply(
     project_root: &Path,
@@ -571,13 +592,7 @@ pub fn apply(
         let in_render = rendered.dir.path().join(path);
         let old_base = previous.and_then(|p| p.files.get(path));
 
-        let selected = if apply_options.only.is_empty() {
-            status.state.is_safe_to_apply()
-                || status.state == FileState::RemovedFromRecipe
-                || (apply_options.force && status.state != FileState::InSync)
-        } else {
-            apply_options.only.contains(path) && status.state != FileState::InSync
-        };
+        let selected = apply_options.selects(status);
 
         if status.state == FileState::InSync {
             if in_render.is_file() {
