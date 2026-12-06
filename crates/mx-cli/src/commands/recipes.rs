@@ -5,7 +5,11 @@ use clap::{Args, Subcommand};
 use console::style;
 
 use mx_lib::project::ProjectDetector;
-use mx_lib::recipe::RecipeInstaller;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use mx_lib::recipe::lock::{self, ApplyOptions, FileState};
+use mx_lib::recipe::{Recipe, RecipeInstaller};
 use mx_lib::unyform::UnyformClient;
 use mx_lib::{is_initialized, templates_dir};
 
@@ -45,11 +49,58 @@ enum RecipesSubcommand {
         /// Recipe name
         name: String,
     },
+    /// Compare a service's files with what its recipe renders now
+    Diff {
+        /// Service name (as given to `mx add`)
+        service: String,
+        /// Recipe to compare against, for a service with no lock entry
+        #[arg(long)]
+        recipe: Option<String>,
+        /// Recipe options as key=value (replaces the recorded ones)
+        #[arg(long = "opt", value_name = "KEY=VALUE")]
+        options: Vec<String>,
+        /// List the files only, without the line-by-line differences
+        #[arg(long)]
+        stat: bool,
+        /// Exit 1 when the recipe has changes the project lacks
+        #[arg(long)]
+        exit_code: bool,
+    },
+    /// Bring a service's files up to its recipe, keeping local edits
+    Update {
+        /// Service name (as given to `mx add`)
+        service: String,
+        /// Recipe to update from, for a service with no lock entry
+        #[arg(long)]
+        recipe: Option<String>,
+        /// Recipe options as key=value (replaces the recorded ones)
+        #[arg(long = "opt", value_name = "KEY=VALUE")]
+        options: Vec<String>,
+        /// Show what would change and write nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Also overwrite files with local changes (each is backed up to <file>.bak)
+        #[arg(long)]
+        force: bool,
+        /// Apply only this file, whatever its state (repeatable; backed up if changed)
+        #[arg(long, value_name = "PATH")]
+        only: Vec<String>,
+    },
     /// Manage cached recipes
     Cache {
         /// Action: list, clear
         action: Option<String>,
     },
+}
+
+/// A service's recipe, rendered now, compared with the project.
+struct ServicePlan {
+    project_root: PathBuf,
+    recipe: Recipe,
+    options: HashMap<String, String>,
+    rendered: lock::Rendered,
+    statuses: Vec<lock::FileStatus>,
+    previous: Option<lock::LockedService>,
 }
 
 impl RecipesCommand {
@@ -62,6 +113,30 @@ impl RecipesCommand {
             Some(RecipesSubcommand::Pull { name }) => self.pull_recipe(name).await,
             Some(RecipesSubcommand::Apply { name, fix }) => self.apply_recipe(name, *fix).await,
             Some(RecipesSubcommand::Versions { name }) => self.show_versions(name).await,
+            Some(RecipesSubcommand::Diff {
+                service,
+                recipe,
+                options,
+                stat,
+                exit_code,
+            }) => self.diff_service(service, recipe.as_deref(), options, *stat, *exit_code),
+            Some(RecipesSubcommand::Update {
+                service,
+                recipe,
+                options,
+                dry_run,
+                force,
+                only,
+            }) => self.update_service(
+                service,
+                recipe.as_deref(),
+                options,
+                *dry_run,
+                ApplyOptions {
+                    force: *force,
+                    only: only.clone(),
+                },
+            ),
             Some(RecipesSubcommand::Cache { action }) => {
                 self.manage_cache(action.as_deref().unwrap_or("list")).await
             }
@@ -172,6 +247,254 @@ impl RecipesCommand {
             }
         }
 
+        Ok(())
+    }
+
+    /// Render the service's recipe as it is now and compare it with the
+    /// project. Shared by `diff` and `update`.
+    fn plan_service(
+        &self,
+        service: &str,
+        recipe_flag: Option<&str>,
+        option_flags: &[String],
+    ) -> Result<ServicePlan> {
+        let project_root = ProjectDetector::new().find_root_from_cwd()?;
+        let recipe_lock = lock::RecipeLock::load(&project_root)?;
+        let previous = recipe_lock.services.get(service).cloned();
+
+        let recipe_name = match (recipe_flag, &previous) {
+            (Some(name), Some(entry)) if name != entry.recipe => anyhow::bail!(
+                "`{service}` was added from the `{}` recipe ({}); it cannot be compared with `{name}`",
+                entry.recipe,
+                lock::LOCK_PATH
+            ),
+            (Some(name), _) => name.to_string(),
+            (None, Some(entry)) => entry.recipe.clone(),
+            (None, None) => anyhow::bail!(
+                "`{service}` has no entry in {}: it was added before mx recorded recipes. \
+                 Name its recipe: mx recipes diff {service} --recipe <recipe>",
+                lock::LOCK_PATH
+            ),
+        };
+
+        // Options: the ones given now, else the ones recorded at add time.
+        let mut options: HashMap<String, String> = HashMap::new();
+        if option_flags.is_empty() {
+            if let Some(entry) = &previous {
+                options.extend(entry.options.clone());
+            }
+        } else {
+            for opt in option_flags {
+                let (key, value) = opt
+                    .split_once('=')
+                    .ok_or_else(|| anyhow::anyhow!("--opt takes key=value, got `{opt}`"))?;
+                options.insert(key.to_string(), value.to_string());
+            }
+        }
+
+        let mut installer = RecipeInstaller::new(templates_dir()?)?;
+        let recipe = installer
+            .load_recipe(&recipe_name)
+            .map_err(|e| anyhow::anyhow!("cannot load the `{recipe_name}` recipe: {e}"))?;
+        let rendered = lock::render_to_scratch(&mut installer, &recipe, service, &options)?;
+        let statuses = lock::compare(
+            &project_root,
+            &rendered,
+            previous.as_ref().map(|entry| &entry.files),
+        )?;
+
+        Ok(ServicePlan {
+            project_root,
+            recipe,
+            options,
+            rendered,
+            statuses,
+            previous,
+        })
+    }
+
+    fn print_plan_header(&self, service: &str, plan: &ServicePlan) {
+        let recipe_version = plan.recipe.version.as_deref().unwrap_or("unversioned");
+        println!(
+            "{} {} against recipe {} ({}, mx {})",
+            style("Service").bold(),
+            style(service).green(),
+            style(&plan.recipe.name).green(),
+            recipe_version,
+            env!("CARGO_PKG_VERSION")
+        );
+        match &plan.previous {
+            Some(entry) => println!(
+                "  added from {} {} with mx {} on {}",
+                entry.recipe,
+                entry.recipe_version.as_deref().unwrap_or("unversioned"),
+                entry.mx_version,
+                entry.rendered_at
+            ),
+            None => println!(
+                "  no lock entry: files can only be compared with the recipe, \
+                 not attributed to a side"
+            ),
+        }
+        println!();
+    }
+
+    fn print_statuses(&self, statuses: &[lock::FileStatus]) {
+        for status in statuses {
+            if status.state == FileState::InSync {
+                continue;
+            }
+            let label = format!("{:<20}", status.state.label());
+            let label = if status.state.is_safe_to_apply() {
+                style(label).green()
+            } else if status.state.is_drift() {
+                style(label).yellow()
+            } else {
+                style(label).dim()
+            };
+            println!("  {} {}", label, status.path);
+        }
+    }
+
+    fn diff_service(
+        &self,
+        service: &str,
+        recipe: Option<&str>,
+        options: &[String],
+        stat: bool,
+        exit_code: bool,
+    ) -> Result<()> {
+        let plan = self.plan_service(service, recipe, options)?;
+        self.print_plan_header(service, &plan);
+
+        let in_sync = plan
+            .statuses
+            .iter()
+            .filter(|s| s.state == FileState::InSync)
+            .count();
+        let drift: Vec<&lock::FileStatus> = plan
+            .statuses
+            .iter()
+            .filter(|s| s.state.is_drift())
+            .collect();
+        let local = plan.statuses.len() - in_sync - drift.len();
+
+        self.print_statuses(&plan.statuses);
+        if plan.statuses.len() != in_sync {
+            println!();
+        }
+        println!(
+            "{} files: {} in sync, {} where the recipe differs, {} changed only in this project",
+            plan.statuses.len(),
+            in_sync,
+            drift.len(),
+            local
+        );
+
+        if !stat {
+            for status in &drift {
+                // The whole file as deletions says nothing the listing did not.
+                if status.state == FileState::RemovedFromRecipe {
+                    continue;
+                }
+                if let Some(diff) =
+                    lock::unified_diff(&plan.project_root, &plan.rendered, &status.path)
+                {
+                    println!();
+                    println!(
+                        "{}",
+                        style(format!("── {} ({})", status.path, status.state.label())).bold()
+                    );
+                    print!("{diff}");
+                }
+            }
+        }
+
+        if !drift.is_empty() {
+            println!();
+            if drift.iter().any(|s| s.state.is_safe_to_apply()) {
+                println!(
+                    "Run `mx recipes update {service}` to apply the changes that do not touch local edits."
+                );
+            } else {
+                println!(
+                    "Every difference touches a file this project changed (or has no recorded base). \
+                     Apply one with `mx recipes update {service} --only <path>`, or all with `--force`; \
+                     each overwritten file is backed up to <file>.bak."
+                );
+            }
+            if exit_code {
+                std::process::exit(1);
+            }
+        }
+        Ok(())
+    }
+
+    fn update_service(
+        &self,
+        service: &str,
+        recipe: Option<&str>,
+        options: &[String],
+        dry_run: bool,
+        apply_options: ApplyOptions,
+    ) -> Result<()> {
+        let plan = self.plan_service(service, recipe, options)?;
+        self.print_plan_header(service, &plan);
+
+        if dry_run {
+            self.print_statuses(&plan.statuses);
+            println!();
+            println!("Dry run: nothing written.");
+            return Ok(());
+        }
+
+        let applied = lock::apply(
+            &plan.project_root,
+            service,
+            &plan.recipe,
+            &plan.options,
+            &plan.rendered,
+            &plan.statuses,
+            plan.previous.as_ref(),
+            &apply_options,
+        )?;
+
+        for path in &applied.written {
+            println!("  {} {}", style("updated").green(), path);
+        }
+        for path in &applied.removed {
+            println!("  {} {}", style("removed").green(), path);
+        }
+        for backup in &applied.backups {
+            println!("  {} {}", style("backup ").dim(), backup);
+        }
+        for status in &applied.skipped {
+            println!(
+                "  {} {} ({})",
+                style("skipped").yellow(),
+                status.path,
+                status.state.label()
+            );
+        }
+
+        println!();
+        println!(
+            "{} {} updated, {} removed, {} skipped. {} now records this render.",
+            style("✓").green().bold(),
+            applied.written.len(),
+            applied.removed.len(),
+            applied.skipped.len(),
+            lock::LOCK_PATH
+        );
+        if !applied.skipped.is_empty() {
+            println!(
+                "Skipped files have local changes. Review them with `mx recipes diff {service}`, \
+                 then apply one with `--only <path>` or all with `--force` (each is backed up to <file>.bak)."
+            );
+        }
+        if !applied.written.is_empty() || !applied.removed.is_empty() {
+            println!("Rebuild to pick the changes up: make dev s={service}");
+        }
         Ok(())
     }
 

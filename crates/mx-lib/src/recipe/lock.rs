@@ -1,0 +1,586 @@
+//! Recipe provenance: which recipe produced a service, and what it produced.
+//!
+//! `mx add` records each service in `docker/.config/recipe-lock.json`: the
+//! recipe, its version, the options it was rendered with, and a hash of every
+//! file the recipe rendered. That hash is the *base*: what the recipe gave
+//! the project, before anyone edited it.
+//!
+//! With a base, rendering the recipe again and comparing three things per
+//! file (base, the file in the project now, the new render) says who changed
+//! it: the recipe, the project, or both. `mx recipes diff` reports that and
+//! `mx recipes update` applies the changes that are safe to apply. Without a
+//! lock entry (a service added before this existed) the comparison is
+//! two-way: the file either matches the recipe or it does not.
+//!
+//! Commit the lock file. It contains no secrets: only names, option values
+//! as typed, and hashes of rendered templates.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::error::{Error, Result};
+
+use super::{Recipe, RecipeInstaller};
+
+/// Project-relative path of the lock file.
+pub const LOCK_PATH: &str = "docker/.config/recipe-lock.json";
+
+/// Current lock file format.
+const LOCK_VERSION: u32 = 1;
+
+/// `docker/.config/recipe-lock.json`
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RecipeLock {
+    /// Format version of this file.
+    pub version: u32,
+    /// One entry per service a recipe produced, by service name.
+    #[serde(default)]
+    pub services: BTreeMap<String, LockedService>,
+}
+
+/// What `mx add` (or `mx recipes update`) last rendered for one service.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LockedService {
+    /// Recipe name, e.g. `zola`.
+    pub recipe: String,
+    /// The recipe's own `version` field at render time, if it declares one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe_version: Option<String>,
+    /// The mx release whose templates were rendered.
+    pub mx_version: String,
+    /// The options the recipe was rendered with, exactly as given. Options
+    /// left at their defaults are not listed, so a changed default shows up
+    /// as a recipe change.
+    #[serde(default)]
+    pub options: BTreeMap<String, String>,
+    /// When this entry was last written, RFC 3339.
+    pub rendered_at: String,
+    /// SHA-256 of each rendered file, by project-relative path: the base the
+    /// project's file is compared against. An empty string means the file is
+    /// the recipe's but its base is not known (it already differed from the
+    /// recipe when the service was first recorded). A path that is absent was
+    /// not part of the recipe at the last render.
+    #[serde(default)]
+    pub files: BTreeMap<String, String>,
+}
+
+impl RecipeLock {
+    /// The lock file's path in a project.
+    pub fn path(project_root: &Path) -> PathBuf {
+        project_root.join(LOCK_PATH)
+    }
+
+    /// Load a project's lock. A project without one has an empty lock.
+    pub fn load(project_root: &Path) -> Result<Self> {
+        let path = Self::path(project_root);
+        if !path.exists() {
+            return Ok(Self {
+                version: LOCK_VERSION,
+                ..Self::default()
+            });
+        }
+        let lock: Self = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
+        if lock.version > LOCK_VERSION {
+            return Err(Error::Config(format!(
+                "{} is format version {}, newer than this mx understands ({}); update mx",
+                LOCK_PATH, lock.version, LOCK_VERSION
+            )));
+        }
+        Ok(lock)
+    }
+
+    /// Write the lock, creating `docker/.config` when needed.
+    pub fn save(&self, project_root: &Path) -> Result<()> {
+        let path = Self::path(project_root);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut content = serde_json::to_string_pretty(self)?;
+        content.push('\n');
+        std::fs::write(&path, content)?;
+        Ok(())
+    }
+}
+
+/// SHA-256 of a file's bytes, hex.
+pub fn hash_file(path: &Path) -> Result<String> {
+    Ok(hex::encode(Sha256::digest(std::fs::read(path)?)))
+}
+
+/// A scratch directory that is removed when dropped.
+#[derive(Debug)]
+pub struct ScratchDir(PathBuf);
+
+impl ScratchDir {
+    fn new() -> Result<Self> {
+        let dir = std::env::temp_dir().join(format!("mx-render-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir)?;
+        Ok(Self(dir))
+    }
+
+    /// The directory.
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A recipe rendered into a scratch directory.
+#[derive(Debug)]
+pub struct Rendered {
+    /// Where the files are. Removed when this value is dropped.
+    pub dir: ScratchDir,
+    /// Rendered files, project-relative, sorted.
+    pub files: Vec<String>,
+}
+
+/// Render `recipe` for `service` into a fresh scratch directory.
+pub fn render_to_scratch(
+    installer: &mut RecipeInstaller,
+    recipe: &Recipe,
+    service: &str,
+    options: &HashMap<String, String>,
+) -> Result<Rendered> {
+    let dir = ScratchDir::new()?;
+    let files = installer.render(recipe, dir.path(), service, options)?;
+    Ok(Rendered { dir, files })
+}
+
+/// Build the lock entry for a render: every rendered file's hash is its base.
+fn entry_for(
+    recipe: &Recipe,
+    options: &HashMap<String, String>,
+    files: BTreeMap<String, String>,
+) -> LockedService {
+    LockedService {
+        recipe: recipe.name.clone(),
+        recipe_version: recipe.version.clone(),
+        mx_version: env!("CARGO_PKG_VERSION").to_string(),
+        options: options
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+        rendered_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        files,
+    }
+}
+
+/// Record a fresh install in the project's lock: called right after
+/// `RecipeInstaller::install`, with the same recipe, service and options.
+///
+/// The base hashes come from rendering the recipe again into a scratch
+/// directory, not from the project, so a framework scaffolder or a
+/// `post_install` command that rewrote a file in the project cannot poison
+/// the base.
+pub fn record_install(
+    installer: &mut RecipeInstaller,
+    recipe: &Recipe,
+    project_root: &Path,
+    service: &str,
+    options: &HashMap<String, String>,
+) -> Result<LockedService> {
+    let rendered = render_to_scratch(installer, recipe, service, options)?;
+    let mut files = BTreeMap::new();
+    for file in &rendered.files {
+        files.insert(file.clone(), hash_file(&rendered.dir.path().join(file))?);
+    }
+    let entry = entry_for(recipe, options, files);
+
+    let mut lock = RecipeLock::load(project_root)?;
+    lock.version = LOCK_VERSION;
+    lock.services.insert(service.to_string(), entry.clone());
+    lock.save(project_root)?;
+    Ok(entry)
+}
+
+/// How one recipe-managed file stands against the recipe as it is now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FileState {
+    /// The project's file is what the recipe renders now.
+    InSync,
+    /// The recipe changed and the project's file is still the one the recipe
+    /// installed. Safe to update.
+    RecipeChanged,
+    /// The recipe renders a file it did not before, and the project has no
+    /// file there. Safe to add.
+    NewInRecipe,
+    /// The project deleted a file the recipe still renders unchanged.
+    DeletedLocally,
+    /// The project edited the file; the recipe has not changed it.
+    EditedLocally,
+    /// Both the recipe and the project changed the file.
+    Conflict,
+    /// The recipe no longer renders this file; the project still has the
+    /// copy the recipe installed.
+    RemovedFromRecipe,
+    /// No base is on record for this file and it differs from the recipe, so
+    /// it is not known which side changed.
+    Differs,
+    /// No base is on record and the project has no such file.
+    Missing,
+}
+
+impl FileState {
+    /// Whether the recipe has something for this file that the project lacks.
+    /// (An `EditedLocally` or `DeletedLocally` file is the project's own
+    /// choice, not recipe drift.)
+    pub fn is_drift(self) -> bool {
+        !matches!(
+            self,
+            FileState::InSync | FileState::EditedLocally | FileState::DeletedLocally
+        )
+    }
+
+    /// Whether `mx recipes update` applies this file without being forced:
+    /// the project has made no change of its own that would be lost.
+    pub fn is_safe_to_apply(self) -> bool {
+        matches!(self, FileState::RecipeChanged | FileState::NewInRecipe)
+    }
+
+    /// A short label for listings.
+    pub fn label(self) -> &'static str {
+        match self {
+            FileState::InSync => "in sync",
+            FileState::RecipeChanged => "recipe changed",
+            FileState::NewInRecipe => "new in recipe",
+            FileState::DeletedLocally => "deleted locally",
+            FileState::EditedLocally => "edited locally",
+            FileState::Conflict => "both changed",
+            FileState::RemovedFromRecipe => "removed from recipe",
+            FileState::Differs => "differs",
+            FileState::Missing => "missing",
+        }
+    }
+}
+
+/// One file's comparison.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileStatus {
+    /// Project-relative path.
+    pub path: String,
+    /// Where it stands.
+    pub state: FileState,
+}
+
+/// Classify one file from the three hashes. `None` means "no such file" for
+/// `current` and `rendered`, and "no base on record" for `base`.
+pub fn classify(base: Option<&str>, current: Option<&str>, rendered: Option<&str>) -> FileState {
+    match (base, current, rendered) {
+        // The recipe renders the file.
+        (_, Some(cur), Some(new)) if cur == new => FileState::InSync,
+        (Some(base), Some(cur), Some(new)) => {
+            if cur == base {
+                FileState::RecipeChanged
+            } else if new == base {
+                FileState::EditedLocally
+            } else {
+                FileState::Conflict
+            }
+        }
+        (Some(base), None, Some(new)) => {
+            if new == base {
+                FileState::DeletedLocally
+            } else {
+                // Deleted here, changed there: the project has to decide.
+                FileState::Conflict
+            }
+        }
+        (None, Some(_), Some(_)) => FileState::Differs,
+        (None, None, Some(_)) => FileState::Missing,
+        // The recipe no longer renders the file.
+        (Some(base), Some(cur), None) => {
+            if cur == base {
+                FileState::RemovedFromRecipe
+            } else {
+                FileState::EditedLocally
+            }
+        }
+        // Gone on both sides, or never the recipe's.
+        (_, None, None) | (None, Some(_), None) => FileState::InSync,
+    }
+}
+
+/// Compare a project against a render. `base` is the service's lock entry
+/// files, when it has one. Every file in the render or the base is reported,
+/// sorted by path.
+pub fn compare(
+    project_root: &Path,
+    rendered: &Rendered,
+    base: Option<&BTreeMap<String, String>>,
+) -> Result<Vec<FileStatus>> {
+    let mut paths: Vec<&String> = rendered.files.iter().collect();
+    if let Some(base) = base {
+        paths.extend(base.keys());
+    }
+    paths.sort();
+    paths.dedup();
+
+    let mut out = Vec::with_capacity(paths.len());
+    for path in paths {
+        let in_project = project_root.join(path);
+        let current = if in_project.is_file() {
+            Some(hash_file(&in_project)?)
+        } else {
+            None
+        };
+        let in_render = rendered.dir.path().join(path);
+        let new = if in_render.is_file() {
+            Some(hash_file(&in_render)?)
+        } else {
+            None
+        };
+        let recorded = base.and_then(|b| b.get(path)).map(String::as_str);
+        // An empty recorded hash is "ours, base unknown".
+        let base_hash = recorded.filter(|hash| !hash.is_empty());
+        // A base-less path that the recipe does not render is not ours.
+        if base_hash.is_none() && new.is_none() {
+            continue;
+        }
+        let mut state = classify(base_hash, current.as_deref(), new.as_deref());
+        // With a lock, a path it does not list at all is one the recipe has
+        // started rendering since: new, not unknown.
+        if base.is_some() && recorded.is_none() {
+            state = match state {
+                FileState::Missing => FileState::NewInRecipe,
+                FileState::Differs => FileState::Conflict,
+                other => other,
+            };
+        }
+        out.push(FileStatus {
+            path: path.clone(),
+            state,
+        });
+    }
+    Ok(out)
+}
+
+/// A unified diff from the project's file to the recipe's, or a one-line note
+/// for a file that is not text. `None` when the two are identical.
+pub fn unified_diff(project_root: &Path, rendered: &Rendered, path: &str) -> Option<String> {
+    let read = |p: PathBuf| std::fs::read(p).ok();
+    let old = read(project_root.join(path));
+    let new = read(rendered.dir.path().join(path));
+    if old == new {
+        return None;
+    }
+    let text = |bytes: &Option<Vec<u8>>| match bytes {
+        None => Some(String::new()),
+        Some(b) => String::from_utf8(b.clone()).ok(),
+    };
+    let (Some(old_text), Some(new_text)) = (text(&old), text(&new)) else {
+        return Some(format!("Binary files differ: {path}\n"));
+    };
+    let from = if old.is_some() {
+        format!("a/{path}")
+    } else {
+        "/dev/null".to_string()
+    };
+    let to = if new.is_some() {
+        format!("b/{path}")
+    } else {
+        "/dev/null".to_string()
+    };
+    Some(
+        similar::TextDiff::from_lines(&old_text, &new_text)
+            .unified_diff()
+            .context_radius(3)
+            .header(&from, &to)
+            .to_string(),
+    )
+}
+
+/// What `apply` did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Applied {
+    /// Files written from the render (updated or added).
+    pub written: Vec<String>,
+    /// Files removed because the recipe no longer renders them.
+    pub removed: Vec<String>,
+    /// Files left alone because applying them would lose a local change.
+    pub skipped: Vec<FileStatus>,
+    /// Backups made of overwritten files that had local changes.
+    pub backups: Vec<String>,
+}
+
+/// Which files `apply` may touch beyond the safe ones.
+#[derive(Debug, Clone, Default)]
+pub struct ApplyOptions {
+    /// Also apply files with local changes (`Conflict`, `Differs`,
+    /// `EditedLocally`, `DeletedLocally`, `Missing`), backing each
+    /// overwritten file up to `<file>.bak` first.
+    pub force: bool,
+    /// Apply exactly these paths, whatever their state (with a backup when
+    /// they have local changes), and nothing else.
+    pub only: Vec<String>,
+}
+
+/// Bring a project's recipe-managed files up to the render, then record the
+/// new base in the lock.
+///
+/// By default only files the project has not changed are touched. A file
+/// that is skipped keeps its old base in the lock (or none), so it is
+/// reported again next time.
+#[allow(clippy::too_many_arguments)]
+pub fn apply(
+    project_root: &Path,
+    service: &str,
+    recipe: &Recipe,
+    options: &HashMap<String, String>,
+    rendered: &Rendered,
+    statuses: &[FileStatus],
+    previous: Option<&LockedService>,
+    apply_options: &ApplyOptions,
+) -> Result<Applied> {
+    for path in &apply_options.only {
+        if !statuses.iter().any(|s| &s.path == path) {
+            return Err(Error::NotFound(format!(
+                "{path} is not a file the `{}` recipe manages for `{service}`",
+                recipe.name
+            )));
+        }
+    }
+
+    let mut applied = Applied::default();
+    let mut files: BTreeMap<String, String> = BTreeMap::new();
+
+    for status in statuses {
+        let path = &status.path;
+        let in_project = project_root.join(path);
+        let in_render = rendered.dir.path().join(path);
+        let old_base = previous.and_then(|p| p.files.get(path));
+
+        let selected = if apply_options.only.is_empty() {
+            status.state.is_safe_to_apply()
+                || status.state == FileState::RemovedFromRecipe
+                || (apply_options.force && status.state != FileState::InSync)
+        } else {
+            apply_options.only.contains(path) && status.state != FileState::InSync
+        };
+
+        if status.state == FileState::InSync {
+            if in_render.is_file() {
+                files.insert(path.clone(), hash_file(&in_render)?);
+            }
+            continue;
+        }
+
+        if !selected {
+            // Keep whatever base was known, so the file is classified the
+            // same way next time. With none, record the file as the recipe's
+            // with an unknown base (empty hash).
+            if in_render.is_file() || old_base.is_some() {
+                files.insert(path.clone(), old_base.cloned().unwrap_or_default());
+            }
+            if status.state.is_drift() {
+                applied.skipped.push(status.clone());
+            }
+            continue;
+        }
+
+        if in_render.is_file() {
+            let has_local_change = !status.state.is_safe_to_apply() && in_project.is_file();
+            if has_local_change {
+                let backup = format!("{path}.bak");
+                std::fs::copy(&in_project, project_root.join(&backup))?;
+                applied.backups.push(backup);
+            }
+            if let Some(parent) = in_project.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            // `copy` carries the mode, so an executable stays executable.
+            std::fs::copy(&in_render, &in_project)?;
+            files.insert(path.clone(), hash_file(&in_render)?);
+            applied.written.push(path.clone());
+        } else if in_project.is_file() {
+            // The recipe dropped the file and the project never changed it
+            // (or the caller forced it).
+            if status.state != FileState::RemovedFromRecipe {
+                let backup = format!("{path}.bak");
+                std::fs::copy(&in_project, project_root.join(&backup))?;
+                applied.backups.push(backup);
+            }
+            std::fs::remove_file(&in_project)?;
+            applied.removed.push(path.clone());
+        }
+    }
+
+    let mut lock = RecipeLock::load(project_root)?;
+    lock.version = LOCK_VERSION;
+    lock.services
+        .insert(service.to_string(), entry_for(recipe, options, files));
+    lock.save(project_root)?;
+    Ok(applied)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classification_with_a_base_says_who_changed_the_file() {
+        use FileState::*;
+        let (a, b, c) = (Some("a"), Some("b"), Some("c"));
+        // base, current, rendered
+        assert_eq!(classify(a, a, a), InSync);
+        assert_eq!(classify(a, a, b), RecipeChanged);
+        assert_eq!(classify(a, b, a), EditedLocally);
+        assert_eq!(classify(a, b, c), Conflict);
+        // Both sides made the same change: nothing to do.
+        assert_eq!(classify(a, b, b), InSync);
+        assert_eq!(classify(a, None, a), DeletedLocally);
+        assert_eq!(classify(a, None, b), Conflict);
+        assert_eq!(classify(a, a, None), RemovedFromRecipe);
+        assert_eq!(classify(a, b, None), EditedLocally);
+        assert_eq!(classify(a, None, None), InSync);
+    }
+
+    #[test]
+    fn classification_without_a_base_cannot_assign_blame() {
+        use FileState::*;
+        let (a, b) = (Some("a"), Some("b"));
+        assert_eq!(classify(None, a, a), InSync);
+        assert_eq!(classify(None, a, b), Differs);
+        assert_eq!(classify(None, None, a), Missing);
+    }
+
+    #[test]
+    fn only_recipe_side_changes_are_applied_without_force() {
+        use FileState::*;
+        for state in [RecipeChanged, NewInRecipe] {
+            assert!(state.is_safe_to_apply() && state.is_drift(), "{state:?}");
+        }
+        for state in [Conflict, Differs, Missing, RemovedFromRecipe] {
+            assert!(!state.is_safe_to_apply() && state.is_drift(), "{state:?}");
+        }
+        for state in [InSync, EditedLocally, DeletedLocally] {
+            assert!(!state.is_safe_to_apply() && !state.is_drift(), "{state:?}");
+        }
+    }
+
+    #[test]
+    fn a_project_without_a_lock_has_an_empty_one_and_a_newer_format_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = RecipeLock::load(dir.path()).unwrap();
+        assert!(lock.services.is_empty());
+
+        lock.save(dir.path()).unwrap();
+        assert!(dir.path().join(LOCK_PATH).is_file());
+        assert_eq!(RecipeLock::load(dir.path()).unwrap(), lock);
+
+        std::fs::write(
+            dir.path().join(LOCK_PATH),
+            r#"{ "version": 99, "services": {} }"#,
+        )
+        .unwrap();
+        let err = RecipeLock::load(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("update mx"), "{err}");
+    }
+}

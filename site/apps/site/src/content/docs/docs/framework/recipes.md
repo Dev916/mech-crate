@@ -204,6 +204,9 @@ the exact version an app depends on. The corpus has the operational detail:
    `devmesh-traefik` wiring.
 7. **Post-install**: anything the recipe declares: renames, `.gitignore`
    entries, commands, and the secret keys it needs generated.
+8. **Lock**: the recipe, its version, the options you chose and a hash of every
+   file it rendered are recorded in `docker/.config/recipe-lock.json`. Commit
+   that file; it is what makes the next section possible.
 
 Templates and post-install steps can be conditional on an option, which is how
 an optional feature installs nothing at all when it is off.
@@ -221,6 +224,54 @@ The corpus has the long-form version of this, including how recipes and the buil
 system fit together:
 
 **→ [mx recipes and build](/docs/corpus/process/mx-recipes-and-build/)**
+
+## Updating a service from its recipe
+
+Recipes change: a Dockerfile gets a fix, a compose file gains a healthcheck.
+`mx upgrade` refreshes the project's tooling (`make/`, `scripts/`), but it does
+not touch the files a recipe generated, because you are expected to edit those.
+Two commands cover them instead:
+
+```bash
+mx recipes diff api      # what does the recipe render now that this project lacks?
+mx recipes update api    # apply the changes that do not touch your edits
+```
+
+`diff` renders the recipe again, with the options recorded at `mx add`, into a
+scratch directory, and compares three things per file: what the recipe
+installed (the hash in the lock), the file in your project, and the new render.
+That says who changed it:
+
+| Listed as | Meaning | `update` |
+|---|---|---|
+| `recipe changed` | The recipe changed it; you did not | applies it |
+| `new in recipe` | The recipe renders a file it did not before | adds it |
+| `removed from recipe` | The recipe dropped it; you never changed it | removes it |
+| `both changed` | You and the recipe both changed it | skips it |
+| `edited locally` | You changed it; the recipe did not | nothing to do |
+| `deleted locally` | You deleted it; the recipe did not change it | nothing to do |
+
+For a skipped file, read the diff and either port the change by hand or take
+the recipe's version with `mx recipes update api --only <path>`. `--force` takes
+the recipe's version of every file. Both keep your version as `<file>.bak`.
+`--dry-run` lists what would happen and writes nothing, and
+`mx recipes diff api --exit-code` exits 1 when the recipe has changes, for CI.
+
+Rendering runs no scaffolder and no command, so `diff` is safe to run at any
+time. Pass `--opt key=value` to compare against different options, for example
+to see what switching a feature on would add; `update` then records them.
+
+A service added before mx 0.1.12 has no lock entry. Name its recipe once:
+
+```bash
+mx recipes diff web --recipe zola
+mx recipes update web --recipe zola --only docker/dockerfiles/web/app
+```
+
+Without a recorded base, a file that differs is listed as `differs` (or
+`missing`): mx can see the difference but not which side made it, so `update`
+applies those only with `--only` or `--force`. The first `update` records the
+service, and from then on files you took from the recipe are tracked normally.
 
 ## Writing your own
 

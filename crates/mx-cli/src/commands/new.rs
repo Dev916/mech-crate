@@ -132,6 +132,20 @@ impl NewCommand {
                 let recipe = installer.load_recipe(recipe_name)?;
                 let options = HashMap::new();
                 installer.install(&recipe, &project_path, &service_name, &options)?;
+                if let Err(e) = mx_lib::recipe::lock::record_install(
+                    &mut installer,
+                    &recipe,
+                    &project_path,
+                    &service_name,
+                    &options,
+                ) {
+                    println!(
+                        "{} could not record the recipe in {}: {}",
+                        style("!").yellow().bold(),
+                        mx_lib::recipe::lock::LOCK_PATH,
+                        e
+                    );
+                }
             }
         }
 
