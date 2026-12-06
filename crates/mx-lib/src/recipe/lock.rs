@@ -16,7 +16,7 @@
 //! as typed, and hashes of rendered templates.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -67,6 +67,98 @@ pub struct LockedService {
     pub files: BTreeMap<String, String>,
 }
 
+/// Whether `name` is safe to use as a single path segment: a recipe or
+/// service name. Letters, digits, `.`, `_` and `-`, and not `.` or `..`.
+///
+/// The lock file is committed, so its contents are only as trustworthy as
+/// the repository. A recipe name is joined onto the templates directory and a
+/// service name is substituted into destination paths; neither may carry a
+/// separator.
+pub fn is_safe_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// Whether `path` stays inside the directory it is joined onto: relative,
+/// non-empty, and made only of ordinary components (no `..`, no root, no
+/// drive prefix).
+pub fn is_contained_path(path: &str) -> bool {
+    let path = Path::new(path);
+    let mut any = false;
+    for component in path.components() {
+        if !matches!(component, Component::Normal(_)) {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
+fn unsafe_path(path: &str) -> Error {
+    Error::Config(format!(
+        "refusing `{path}`: recipe-managed paths must be relative and stay inside the project"
+    ))
+}
+
+/// Refuse to write through, back up to, or delete a symlink, and require the
+/// target's directory to really be inside the project. A committed symlink
+/// (or a symlinked directory) must not redirect a write somewhere else.
+fn checked_target(project_root: &Path, rel: &str) -> Result<PathBuf> {
+    if !is_contained_path(rel) {
+        return Err(unsafe_path(rel));
+    }
+    let target = project_root.join(rel);
+    if let Ok(meta) = std::fs::symlink_metadata(&target) {
+        if meta.file_type().is_symlink() {
+            return Err(Error::Config(format!(
+                "refusing `{rel}`: it is a symbolic link; replace it with a regular file first"
+            )));
+        }
+    }
+    let root = project_root.canonicalize()?;
+    let mut parent = target.parent().unwrap_or(project_root).to_path_buf();
+    // The nearest directory that exists decides where the path really lands.
+    while !parent.exists() {
+        match parent.parent() {
+            Some(up) => parent = up.to_path_buf(),
+            None => break,
+        }
+    }
+    if !parent.canonicalize()?.starts_with(&root) {
+        return Err(Error::Config(format!(
+            "refusing `{rel}`: its directory resolves outside the project"
+        )));
+    }
+    Ok(target)
+}
+
+/// Copy `from` to the project-relative `rel` without ever following a link
+/// at the destination: written beside the target, then renamed over it.
+fn write_into_project(project_root: &Path, rel: &str, from: &Path) -> Result<()> {
+    let target = checked_target(project_root, rel)?;
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    // The directories may have just been created; check again now they exist.
+    let target = checked_target(project_root, rel)?;
+    let file_name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let staging = target.with_file_name(format!(".{file_name}.mx-{}", uuid::Uuid::new_v4()));
+    // `copy` carries the mode, so an executable stays executable.
+    std::fs::copy(from, &staging)?;
+    if let Err(e) = std::fs::rename(&staging, &target) {
+        let _ = std::fs::remove_file(&staging);
+        return Err(e.into());
+    }
+    Ok(())
+}
+
 impl RecipeLock {
     /// The lock file's path in a project.
     pub fn path(project_root: &Path) -> PathBuf {
@@ -88,6 +180,20 @@ impl RecipeLock {
                 "{} is format version {}, newer than this mx understands ({}); update mx",
                 LOCK_PATH, lock.version, LOCK_VERSION
             )));
+        }
+        // The file is committed: treat it as untrusted input.
+        for (service, entry) in &lock.services {
+            if !is_safe_name(service) || !is_safe_name(&entry.recipe) {
+                return Err(Error::Config(format!(
+                    "{LOCK_PATH}: `{service}` / `{}` is not a valid service or recipe name",
+                    entry.recipe
+                )));
+            }
+            if let Some(bad) = entry.files.keys().find(|path| !is_contained_path(path)) {
+                return Err(Error::Config(format!(
+                    "{LOCK_PATH}: `{service}` lists `{bad}`, which is not a path inside the project"
+                )));
+            }
         }
         Ok(lock)
     }
@@ -187,6 +293,11 @@ pub fn record_install(
     service: &str,
     options: &HashMap<String, String>,
 ) -> Result<LockedService> {
+    if !is_safe_name(service) {
+        return Err(Error::Config(format!(
+            "`{service}` cannot be recorded: a service name may hold only letters, digits, `.`, `_` and `-`"
+        )));
+    }
     let rendered = render_to_scratch(installer, recipe, service, options)?;
     let mut files = BTreeMap::new();
     for file in &rendered.files {
@@ -325,6 +436,9 @@ pub fn compare(
 
     let mut out = Vec::with_capacity(paths.len());
     for path in paths {
+        if !is_contained_path(path) {
+            return Err(unsafe_path(path));
+        }
         let in_project = project_root.join(path);
         let current = if in_project.is_file() {
             Some(hash_file(&in_project)?)
@@ -487,27 +601,26 @@ pub fn apply(
 
         if in_render.is_file() {
             let has_local_change = !status.state.is_safe_to_apply() && in_project.is_file();
+            // Checked before the backup, so a refused target leaves nothing behind.
+            checked_target(project_root, path)?;
             if has_local_change {
                 let backup = format!("{path}.bak");
-                std::fs::copy(&in_project, project_root.join(&backup))?;
+                write_into_project(project_root, &backup, &in_project)?;
                 applied.backups.push(backup);
             }
-            if let Some(parent) = in_project.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            // `copy` carries the mode, so an executable stays executable.
-            std::fs::copy(&in_render, &in_project)?;
+            write_into_project(project_root, path, &in_render)?;
             files.insert(path.clone(), hash_file(&in_render)?);
             applied.written.push(path.clone());
         } else if in_project.is_file() {
             // The recipe dropped the file and the project never changed it
             // (or the caller forced it).
+            let target = checked_target(project_root, path)?;
             if status.state != FileState::RemovedFromRecipe {
                 let backup = format!("{path}.bak");
-                std::fs::copy(&in_project, project_root.join(&backup))?;
+                write_into_project(project_root, &backup, &in_project)?;
                 applied.backups.push(backup);
             }
-            std::fs::remove_file(&in_project)?;
+            std::fs::remove_file(&target)?;
             applied.removed.push(path.clone());
         }
     }
@@ -562,6 +675,55 @@ mod tests {
         }
         for state in [InSync, EditedLocally, DeletedLocally] {
             assert!(!state.is_safe_to_apply() && !state.is_drift(), "{state:?}");
+        }
+    }
+
+    #[test]
+    fn names_and_paths_from_a_committed_lock_cannot_leave_their_directory() {
+        for ok in ["zola", "rust-api", "web_2", "v1.2"] {
+            assert!(is_safe_name(ok), "{ok}");
+        }
+        for bad in ["", ".", "..", "../x", "a/b", "a\\b", "/abs", "a b", "é"] {
+            assert!(!is_safe_name(bad), "{bad:?}");
+        }
+        for ok in ["a", "docker/compose/web.yml", "apps/web/.gitignore"] {
+            assert!(is_contained_path(ok), "{ok}");
+        }
+        for bad in ["", "/etc/passwd", "../x", "a/../../x", "./a"] {
+            assert!(!is_contained_path(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_lock_naming_paths_outside_the_project_is_refused_on_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |body: &str| {
+            std::fs::create_dir_all(dir.path().join("docker/.config")).unwrap();
+            std::fs::write(dir.path().join(LOCK_PATH), body).unwrap();
+        };
+        let entry = |recipe: &str, file: &str| {
+            format!(
+                r#"{{ "version": 1, "services": {{ "web": {{
+                    "recipe": "{recipe}", "mx_version": "0", "rendered_at": "t",
+                    "files": {{ "{file}": "abc" }} }} }} }}"#
+            )
+        };
+
+        write(&entry("zola", "docker/compose/web.yml"));
+        assert!(RecipeLock::load(dir.path()).is_ok());
+
+        for (recipe, file) in [
+            ("zola", "../outside.txt"),
+            ("zola", "/etc/hosts"),
+            ("zola", "a/../../outside.txt"),
+            ("../../evil", "docker/compose/web.yml"),
+            ("a/b", "docker/compose/web.yml"),
+        ] {
+            write(&entry(recipe, file));
+            let err = RecipeLock::load(dir.path())
+                .expect_err(&format!("{recipe} {file} must be refused"))
+                .to_string();
+            assert!(err.contains(LOCK_PATH), "{err}");
         }
     }
 

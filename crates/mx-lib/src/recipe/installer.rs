@@ -328,6 +328,13 @@ impl RecipeInstaller {
 
         let from_path = self.resolve_template_source(recipe_dir, &mapping.from)?;
         let to_template = self.interpolate(&mapping.to, placeholders)?;
+        // A destination is built from the service name and option values. It
+        // must stay inside the root being written to, whatever those hold.
+        if !super::lock::is_contained_path(&to_template) {
+            return Err(Error::InvalidRecipe(format!(
+                "template destination `{to_template}` is not a path inside the project"
+            )));
+        }
         let to_path = project_root.join(&to_template);
 
         if from_path.is_dir() {

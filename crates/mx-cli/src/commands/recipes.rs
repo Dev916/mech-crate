@@ -258,6 +258,12 @@ impl RecipesCommand {
         recipe_flag: Option<&str>,
         option_flags: &[String],
     ) -> Result<ServicePlan> {
+        if !lock::is_safe_name(service) {
+            anyhow::bail!(
+                "`{service}` is not a service name: use the name given to `mx add` \
+                 (letters, digits, `.`, `_`, `-`)"
+            );
+        }
         let project_root = ProjectDetector::new().find_root_from_cwd()?;
         let recipe_lock = lock::RecipeLock::load(&project_root)?;
         let previous = recipe_lock.services.get(service).cloned();
@@ -292,10 +298,33 @@ impl RecipesCommand {
             }
         }
 
+        // The name comes from a flag or from the committed lock, and is joined
+        // onto the templates directory: it has to be one of the recipes there.
         let mut installer = RecipeInstaller::new(templates_dir()?)?;
+        if !lock::is_safe_name(&recipe_name)
+            || !installer
+                .list_recipes()?
+                .iter()
+                .any(|recipe| recipe.name == recipe_name)
+        {
+            anyhow::bail!("there is no `{recipe_name}` recipe (see `mx recipes list`)");
+        }
         let recipe = installer
             .load_recipe(&recipe_name)
             .map_err(|e| anyhow::anyhow!("cannot load the `{recipe_name}` recipe: {e}"))?;
+        // An option given now has to be one the recipe declares: a typo
+        // would otherwise render the defaults and look like "no change".
+        // (Whatever the values hold, a rendered destination that leaves the
+        // project is refused by the installer.)
+        if let Some(unknown) = option_flags
+            .iter()
+            .filter_map(|opt| opt.split_once('=').map(|(key, _)| key))
+            .find(|key| !recipe.options.contains_key(*key))
+        {
+            anyhow::bail!(
+                "the `{recipe_name}` recipe has no option `{unknown}` (see `mx recipes info {recipe_name}`)"
+            );
+        }
         let rendered = lock::render_to_scratch(&mut installer, &recipe, service, &options)?;
         let statuses = lock::compare(
             &project_root,

@@ -499,3 +499,97 @@ fn the_diff_text_goes_from_the_project_to_the_recipe() {
 
     assert_eq!(lock::unified_diff(&fx.project, &rendered, MAIN), None);
 }
+
+// ── The lock is a committed file: nothing in it may reach outside the project ──
+
+/// A destination built from a hostile service name is refused by the
+/// installer itself, for `render` and `install` alike.
+#[test]
+fn a_destination_that_leaves_the_project_is_refused() {
+    let fx = fixture();
+    let (mut installer, recipe) = fx.installer();
+    let outside = fx.project.parent().unwrap().join("escaped");
+
+    for service in ["../../escaped", "x/../../../escaped"] {
+        let scratch = fx.project.join("scratch");
+        let err = installer
+            .render(&recipe, &scratch, service, &no_options())
+            .expect_err("a traversing service name must be refused")
+            .to_string();
+        assert!(err.contains("not a path inside the project"), "{err}");
+    }
+    assert!(!outside.exists());
+
+    let err = lock::record_install(&mut installer, &recipe, &fx.project, "../x", &no_options())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("service name"), "{err}");
+}
+
+/// `update` must not write through, back up over, or delete a symlink, and a
+/// symlinked directory must not carry a write out of the project.
+#[cfg(unix)]
+#[test]
+fn update_refuses_symlinks_instead_of_following_them() {
+    use std::os::unix::fs::symlink;
+
+    let fx = fixture();
+    fx.add(&no_options());
+    let outside = fx.project.parent().unwrap().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    write(&outside.join("victim.txt"), "precious\n");
+    write(&fx.recipe_file("Dockerfile"), "FROM scratch\nUSER app\n");
+    let try_update = || {
+        let (recipe, rendered, statuses) = fx.plan(&no_options());
+        let previous = RecipeLock::load(&fx.project).unwrap();
+        lock::apply(
+            &fx.project,
+            "api",
+            &recipe,
+            &no_options(),
+            &rendered,
+            &statuses,
+            previous.services.get("api"),
+            &ApplyOptions {
+                force: true,
+                only: vec![],
+            },
+        )
+    };
+    let victim = || std::fs::read_to_string(outside.join("victim.txt")).unwrap();
+
+    // The managed file itself is a link to a file outside the project.
+    std::fs::remove_file(fx.project.join(DOCKERFILE)).unwrap();
+    symlink(outside.join("victim.txt"), fx.project.join(DOCKERFILE)).unwrap();
+    let err = try_update().unwrap_err().to_string();
+    assert!(err.contains("symbolic link"), "{err}");
+    assert_eq!(victim(), "precious\n");
+
+    // The backup name is a link to a file outside the project.
+    std::fs::remove_file(fx.project.join(DOCKERFILE)).unwrap();
+    write(&fx.project.join(DOCKERFILE), "FROM scratch\n# local\n");
+    symlink(
+        outside.join("victim.txt"),
+        fx.project.join(format!("{DOCKERFILE}.bak")),
+    )
+    .unwrap();
+    let err = try_update().unwrap_err().to_string();
+    assert!(err.contains("symbolic link"), "{err}");
+    assert_eq!(victim(), "precious\n");
+    assert_eq!(
+        fx.read(DOCKERFILE),
+        "FROM scratch\n# local\n",
+        "nothing was overwritten"
+    );
+    std::fs::remove_file(fx.project.join(format!("{DOCKERFILE}.bak"))).unwrap();
+
+    // The file's directory is a link to a directory outside the project.
+    std::fs::remove_dir_all(fx.project.join("docker/dockerfiles/api")).unwrap();
+    symlink(&outside, fx.project.join("docker/dockerfiles/api")).unwrap();
+    let err = try_update().unwrap_err().to_string();
+    assert!(err.contains("outside the project"), "{err}");
+    assert!(
+        !outside.join("app").exists(),
+        "nothing was written through the link"
+    );
+}
