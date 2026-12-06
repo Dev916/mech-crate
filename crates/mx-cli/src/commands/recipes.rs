@@ -107,7 +107,7 @@ impl RecipesCommand {
                     } else {
                         for recipe in &response.recipes {
                             println!(
-                                "  {} {} @ v{} - {}",
+                                "  {} {} @ {} - {}",
                                 style("•").magenta(),
                                 style(&recipe.name).green(),
                                 recipe.version,
@@ -283,7 +283,7 @@ impl RecipesCommand {
                 style("").dim()
             };
             println!(
-                "  {} v{}{} - {}",
+                "  {} {}{} - {}",
                 style("•").cyan(),
                 version.version,
                 latest,
