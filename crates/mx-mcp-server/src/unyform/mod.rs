@@ -49,14 +49,8 @@ pub struct Credentials {
     pub org_slug: Option<String>,
 }
 
-/// Session storage
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Session {
-    pub access_token: String,
-    pub refresh_token: Option<String>,
-    pub expires_at: Option<String>,
-    pub user: Option<UserInfo>,
-}
+/// Session storage: the one format both MechCrate clients read and write.
+pub use mx_lib::unyform::Session;
 
 /// User information
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -244,8 +238,12 @@ impl UnyformClient {
 
     /// Get the auth header
     fn get_auth_header(&self) -> Result<String, UnyformError> {
+        // A session token only while it is still valid. Sending an expired
+        // one gets a 401 even though the API key below would have worked.
         if let Ok(Some(session)) = self.load_session() {
-            return Ok(format!("Bearer {}", session.access_token));
+            if session.is_live(chrono::Utc::now().timestamp()) {
+                return Ok(format!("Bearer {}", session.access_token));
+            }
         }
         if let Ok(creds) = self.load_credentials() {
             if let Some(api_key) = creds.api_key {
@@ -305,12 +303,13 @@ impl UnyformClient {
         };
         self.save_credentials(&creds)?;
 
-        let session = Session {
-            access_token: login_resp.access_token.clone(),
-            refresh_token: Some(login_resp.refresh_token.clone()),
-            expires_at: None, // Would calculate from expires_in
-            user: Some(login_resp.user.clone()),
-        };
+        let session = Session::from_login(
+            login_resp.access_token.clone(),
+            Some(login_resp.refresh_token.clone()),
+            login_resp.expires_in,
+            serde_json::to_value(&login_resp.user).ok(),
+            chrono::Utc::now().timestamp(),
+        );
         self.save_session(&session)?;
 
         Ok(login_resp)
@@ -346,7 +345,10 @@ impl UnyformClient {
         if !response.status().is_success() {
             // Fall back to cached user info
             if let Ok(Some(session)) = self.load_session() {
-                if let Some(user) = session.user {
+                if let Some(user) = session
+                    .user
+                    .and_then(|user| serde_json::from_value(user).ok())
+                {
                     return Ok(user);
                 }
             }
