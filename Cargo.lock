@@ -1411,7 +1411,7 @@ dependencies = [
 
 [[package]]
 name = "mx-cli"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -1439,7 +1439,7 @@ dependencies = [
 
 [[package]]
 name = "mx-lib"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1475,7 +1475,7 @@ dependencies = [
 
 [[package]]
 name = "mx-mcp-server"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "async-trait",
