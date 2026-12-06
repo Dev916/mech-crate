@@ -84,12 +84,72 @@ pub fn resolve_org_slug(unyform_dir: &Path) -> Option<String> {
     as_string(pick.and_then(|o| o.get("slug")))
 }
 
-/// Session information (tokens)
-#[derive(Debug, Serialize, Deserialize)]
+/// The session both MechCrate clients (the `mx` CLI and `mx-mcp`) keep in
+/// `session.json`: the tokens from `POST /v1/auth/login`, when the access
+/// token stops working, and the user the login returned.
+///
+/// One struct for both clients, read tolerantly, because they share the file:
+/// the CLI used to write `expires_at` as a number and no `user`, the MCP
+/// server a string or `null` plus a `user`, and each failed to parse the
+/// other's file (bd:mech-crate-59w).
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     pub access_token: String,
+    #[serde(default)]
     pub refresh_token: Option<String>,
-    pub expires_at: i64,
+    /// Unix seconds. `None` when unknown, which is treated as expired.
+    #[serde(default, deserialize_with = "deserialize_expires_at")]
+    pub expires_at: Option<i64>,
+    /// The `user` object of the login response, as returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<serde_json::Value>,
+}
+
+impl Session {
+    /// A session to store for a login that answered at `now` (unix seconds)
+    /// with a token valid for `expires_in` seconds.
+    pub fn from_login(
+        access_token: String,
+        refresh_token: Option<String>,
+        expires_in: i64,
+        user: Option<serde_json::Value>,
+        now: i64,
+    ) -> Self {
+        Self {
+            access_token,
+            refresh_token,
+            expires_at: Some(now.saturating_add(expires_in)),
+            user,
+        }
+    }
+
+    /// Whether the access token can still be sent at `now` (unix seconds).
+    /// A token inside its last 30 seconds is treated as expired, so a request
+    /// does not race the expiry.
+    pub fn is_live(&self, now: i64) -> bool {
+        self.expires_at
+            .is_some_and(|at| at > now.saturating_add(30))
+    }
+}
+
+/// `expires_at` as written by any version of either client: unix seconds as a
+/// number or a numeric string, an RFC 3339 timestamp, or `null`. Anything
+/// unreadable is `None` (expired), never an error: a stale session file must
+/// not lock a client out of its API key.
+fn deserialize_expires_at<'de, D>(deserializer: D) -> std::result::Result<Option<i64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(match value {
+        Some(serde_json::Value::Number(n)) => n.as_i64(),
+        Some(serde_json::Value::String(s)) => s.trim().parse::<i64>().ok().or_else(|| {
+            chrono::DateTime::parse_from_rfc3339(s.trim())
+                .ok()
+                .map(|t| t.timestamp())
+        }),
+        _ => None,
+    })
 }
 
 /// User information from API
@@ -108,6 +168,17 @@ pub struct OrgInfo {
     pub slug: String,
     pub name: String,
     pub role: String,
+}
+
+/// `POST /v1/auth/login` response. `user` is kept as returned so the session
+/// file stores exactly what the API said.
+#[derive(Debug, Deserialize)]
+struct LoginResponse {
+    access_token: String,
+    #[serde(default)]
+    refresh_token: Option<String>,
+    expires_in: i64,
+    user: serde_json::Value,
 }
 
 /// Recipe listing response
@@ -304,10 +375,9 @@ impl UnyformClient {
 
     /// Get authentication header value
     pub fn get_auth_header(&self) -> Result<String> {
-        // Try session token first
+        // A live session token first
         if let Ok(session) = self.load_session() {
-            let now = chrono::Utc::now().timestamp();
-            if session.expires_at > now {
+            if session.is_live(chrono::Utc::now().timestamp()) {
                 return Ok(format!("Bearer {}", session.access_token));
             }
         }
@@ -323,26 +393,38 @@ impl UnyformClient {
 
     /// Login with API key
     pub async fn login_with_api_key(&self, api_key: &str, url: Option<&str>) -> Result<UserInfo> {
-        let base_url = url.unwrap_or(Self::DEFAULT_URL);
+        let base_url = url.unwrap_or(Self::DEFAULT_URL).trim_end_matches('/');
 
-        // Verify the API key by fetching user info
+        // Exchange the key for a session. `/v1/auth/me` only accepts a
+        // session token, so it cannot be used to check an API key; the login
+        // endpoint both checks the key and says which organization it is for.
         let response = self
             .http
-            .get(format!("{}/v1/auth/me", base_url))
-            .header("Authorization", format!("Bearer {}", api_key))
+            .post(format!("{}/v1/auth/login", base_url))
+            .json(&serde_json::json!({ "api_key": api_key }))
             .send()
             .await?;
 
         if !response.status().is_success() {
-            return Err(Error::Api(format!(
-                "Authentication failed: {}",
-                response.status()
-            )));
+            let status = response.status();
+            let message = response
+                .json::<serde_json::Value>()
+                .await
+                .ok()
+                .and_then(|body| {
+                    body.pointer("/error/message")
+                        .and_then(|m| m.as_str())
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| status.to_string());
+            return Err(Error::Api(format!("Authentication failed: {}", message)));
         }
 
-        let user: UserInfo = response.json().await?;
+        let login: LoginResponse = response.json().await?;
+        let user: UserInfo = serde_json::from_value(login.user.clone())?;
 
-        // Save credentials
+        // Credentials first: the API key is what a client falls back to when
+        // the session has expired.
         let creds = Credentials {
             api_key: Some(api_key.to_string()),
             url: base_url.to_string(),
@@ -350,6 +432,13 @@ impl UnyformClient {
             org_slug: user.organizations.first().map(|o| o.slug.clone()),
         };
         self.save_credentials(&creds)?;
+        self.save_session(&Session::from_login(
+            login.access_token,
+            login.refresh_token,
+            login.expires_in,
+            Some(login.user),
+            chrono::Utc::now().timestamp(),
+        ))?;
 
         Ok(user)
     }
@@ -556,6 +645,59 @@ mod tests {
             "access_token": "t",
             "user": { "id": "u", "email": "e", "name": "n", "organizations": orgs }
         })
+    }
+
+    #[test]
+    fn session_reads_every_expires_at_spelling_either_client_has_written() {
+        let parse = |expires_at: serde_json::Value| -> Session {
+            serde_json::from_value(serde_json::json!({
+                "access_token": "t",
+                "expires_at": expires_at
+            }))
+            .expect("a session file must always load")
+        };
+        assert_eq!(
+            parse(serde_json::json!(1_900_000_000)).expires_at,
+            Some(1_900_000_000)
+        );
+        assert_eq!(
+            parse(serde_json::json!("1900000000")).expires_at,
+            Some(1_900_000_000)
+        );
+        assert_eq!(
+            parse(serde_json::json!("2030-03-17T17:46:40Z")).expires_at,
+            Some(1_900_000_000)
+        );
+        assert_eq!(parse(serde_json::Value::Null).expires_at, None);
+        assert_eq!(parse(serde_json::json!("soon")).expires_at, None);
+        assert_eq!(parse(serde_json::json!({ "at": 1 })).expires_at, None);
+
+        // No expires_at key at all, and no refresh token or user.
+        let bare: Session = serde_json::from_str(r#"{ "access_token": "t" }"#).unwrap();
+        assert_eq!(bare.expires_at, None);
+        assert!(bare.refresh_token.is_none() && bare.user.is_none());
+    }
+
+    #[test]
+    fn a_session_is_live_only_with_a_known_expiry_comfortably_in_the_future() {
+        let now = 1_000_000;
+        let session = |expires_at| Session {
+            access_token: "t".into(),
+            refresh_token: None,
+            expires_at,
+            user: None,
+        };
+        assert!(session(Some(now + 3600)).is_live(now));
+        assert!(
+            !session(Some(now + 30)).is_live(now),
+            "inside the 30 s margin"
+        );
+        assert!(!session(Some(now - 1)).is_live(now));
+        assert!(!session(None).is_live(now), "an unknown expiry is expired");
+
+        let fresh = Session::from_login("t".into(), None, 900, None, now);
+        assert_eq!(fresh.expires_at, Some(now + 900));
+        assert!(fresh.is_live(now));
     }
 
     #[test]
