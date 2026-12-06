@@ -106,8 +106,8 @@ Pass `--no-rag` to disable the corpus entirely (RAG tools then report offline).
 | Tool | Description |
 |------|-------------|
 | `mx_new` | Create a new MechCrate project |
-| `mx_recipes_list` | List available recipes |
-| `mx_recipe_info` | Get details about a specific recipe |
+| `mx_blueprints_list` | List available recipes |
+| `mx_blueprint_info` | Get details about a specific recipe |
 | `mx_router_install` | Install the global Traefik router |
 | `mx_router_up` | Start the global router |
 | `mx_router_down` | Stop the global router |

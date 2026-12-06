@@ -1,6 +1,6 @@
 ---
 title: Framework
-description: The router, recipes, compose and env conventions, infra credentials, upgrade, testing and deploy.
+description: The router, blueprints, compose and env conventions, infra credentials, upgrade, testing and deploy.
 sidebar:
   order: 1
 ---
@@ -12,7 +12,7 @@ operational, and the honest state of each part.
 | Page | What it covers |
 |---|---|
 | [The router](/docs/framework/router/) | One Traefik instance per workstation; hostname routing; the labels that connect a service |
-| [Recipes](/docs/framework/recipes/) | What ships, what each recipe carries, measured status, and how to author one |
+| [Blueprints](/docs/framework/blueprints/) | What ships, what each blueprint carries, measured status, and how to author one |
 | [Compose &amp; env conventions](/docs/framework/compose-env/) | Baseline + dev override layering; the three env layers and their real precedence |
 | [Infra credentials](/docs/framework/infra-credentials/) | `mx infra`: where provider credentials live, global versus per-project |
 | [Upgrade](/docs/framework/upgrade/) | Keeping a project current with the templates, what is never overwritten, and the compose project name migration |

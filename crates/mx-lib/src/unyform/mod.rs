@@ -481,7 +481,7 @@ impl UnyformClient {
 
         if !response.status().is_success() {
             return Err(Error::Api(format!(
-                "Failed to list recipes: {}",
+                "Failed to list blueprints: {}",
                 response.status()
             )));
         }
@@ -510,7 +510,7 @@ impl UnyformClient {
 
         if !response.status().is_success() {
             return Err(Error::Api(format!(
-                "Failed to get recipe: {}",
+                "Failed to get blueprint: {}",
                 response.status()
             )));
         }
@@ -534,7 +534,7 @@ impl UnyformClient {
 
         if !response.status().is_success() {
             return Err(Error::Api(format!(
-                "Failed to get recipe versions: {}",
+                "Failed to get blueprint versions: {}",
                 response.status()
             )));
         }

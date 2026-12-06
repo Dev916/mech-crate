@@ -20,7 +20,7 @@ fn test_mx_help() {
     assert!(stdout.contains("MechCrate CLI"));
     assert!(stdout.contains("init"));
     assert!(stdout.contains("new"));
-    assert!(stdout.contains("recipes"));
+    assert!(stdout.contains("blueprints"));
 }
 
 #[test]
@@ -38,9 +38,9 @@ fn test_mx_version() {
 #[test]
 fn test_mx_recipes_help() {
     let output = Command::new(mx_binary())
-        .args(["recipes", "--help"])
+        .args(["blueprints", "--help"])
         .output()
-        .expect("Failed to execute mx recipes --help");
+        .expect("Failed to execute mx blueprints --help");
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);

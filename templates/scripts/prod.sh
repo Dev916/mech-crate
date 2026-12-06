@@ -37,7 +37,7 @@ if [ -z "$files" ]; then
     fi
     echo ""
     echo "Add a service first:"
-    echo "  mx add api --recipe=nuxt"
+    echo "  mx add api --blueprint=nuxt"
     exit 1
 fi
 

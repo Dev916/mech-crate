@@ -110,7 +110,7 @@ mech-crate/
 │   │           ├── init.rs        # mx init
 │   │           ├── new.rs         # mx new
 │   │           ├── add.rs         # mx add
-│   │           ├── recipes.rs     # mx recipes
+│   │           ├── recipes.rs     # mx blueprints
 │   │           ├── dev.rs         # mx dev/up/down/logs
 │   │           ├── build.rs       # mx build
 │   │           ├── router.rs      # mx router
@@ -246,7 +246,7 @@ ls -lh target/release/mx target/release/mx-mcp
 # Run from target directory
 ./target/release/mx --help
 ./target/release/mx new my-project
-./target/release/mx recipes list
+./target/release/mx blueprints list
 
 # Or install globally
 cargo install --path crates/mx-cli
@@ -335,7 +335,7 @@ enum Commands {
 | `mx init` | Initialize MechCrate installation | `commands/init.rs` |
 | `mx new <name>` | Create a new project | `commands/new.rs` |
 | `mx add <name>` | Add a service to project | `commands/add.rs` |
-| `mx recipes [list\|info]` | Manage recipes | `commands/recipes.rs` |
+| `mx blueprints [list\|info]` | Manage recipes | `commands/recipes.rs` |
 | `mx dev [s=service]` | Start development mode | `commands/dev.rs` |
 | `mx up [s=service]` | Start production mode | `commands/dev.rs` |
 | `mx down [s=service]` | Stop services | `commands/dev.rs` |
@@ -412,8 +412,8 @@ The MCP server implements the [Model Context Protocol](https://modelcontextproto
 | Tool | Description |
 |------|-------------|
 | `mx_new` | Create a new MechCrate project |
-| `mx_recipes_list` | List available recipes |
-| `mx_recipe_info` | Get details about a specific recipe |
+| `mx_blueprints_list` | List available recipes |
+| `mx_blueprint_info` | Get details about a specific recipe |
 | `mx_router_install` | Install the global Traefik router |
 | `mx_router_up` | Start the global router |
 | `mx_router_down` | Stop the global router |
@@ -476,11 +476,11 @@ The MCP server implements the [Model Context Protocol](https://modelcontextproto
 | `unyform_login` | Authenticate with Unyform.ai |
 | `unyform_logout` | Clear credentials and session |
 | `unyform_whoami` | Show current authentication status |
-| `unyform_recipes_list` | List organizational recipes |
-| `unyform_recipes_pull` | Pull a recipe to local cache |
-| `unyform_recipes_apply` | Apply a recipe to a project |
-| `unyform_recipes_versions` | List available versions |
-| `unyform_recipes_cache` | Manage cached recipes |
+| `unyform_blueprints_list` | List organizational recipes |
+| `unyform_blueprints_pull` | Pull a recipe to local cache |
+| `unyform_blueprints_apply` | Apply a recipe to a project |
+| `unyform_blueprints_versions` | List available versions |
+| `unyform_blueprints_cache` | Manage cached recipes |
 
 ### Configuring MCP Clients
 
@@ -967,7 +967,7 @@ RUST_LOG=debug mx new my-project
 RUST_LOG=debug ./target/release/mx-mcp
 
 # Specific module logging
-RUST_LOG=mx_lib::recipe=trace mx add api --recipe rust-api
+RUST_LOG=mx_lib::recipe=trace mx add api --blueprint rust-api
 ```
 
 ### Profiling

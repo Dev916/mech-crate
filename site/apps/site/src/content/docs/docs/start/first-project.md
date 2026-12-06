@@ -12,7 +12,7 @@ mx router install && mx router up   # once per machine
 
 mx new my-app
 cd my-app
-mx add api --recipe rust-api --domain api.localhost
+mx add api --blueprint rust-api --domain api.localhost
 make doctor                          # check dependencies
 make init                            # initialize environment
 make dev                             # develop at http://api.localhost
@@ -37,11 +37,11 @@ mx new my-app --with api               # add services during creation
 `--infra` matters more than it looks: without it, the `cf-*` make targets simply
 are not in the project. See [Cloudflare deploy](/docs/framework/cloudflare-deploy/).
 
-## `mx add api --recipe rust-api --domain api.localhost`
+## `mx add api --blueprint rust-api --domain api.localhost`
 
-Applies a recipe. `mx recipes list` shows what is installed and
-`mx recipes info <name>` shows a recipe's options, features and the services it
-brings with it. `mx add` lands, for a typical recipe:
+Applies a blueprint. `mx blueprints list` shows what is installed and
+`mx blueprints info <name>` shows a blueprint's options, features and the services it
+brings with it. `mx add` lands, for a typical blueprint:
 
 - an app skeleton under `apps/api/`
 - `docker/compose/api.yml` and `docker/compose/api.dev.yml`
@@ -50,34 +50,34 @@ brings with it. `mx add` lands, for a typical recipe:
 - Traefik labels wired to the `--domain` you passed
 
 `--domain` is what makes the service reachable at `http://api.localhost` rather
-than a port. Omit it and the recipe defaults to `<service>.localhost`. Extra
-recipe options go through `--opt key=value`. `mx recipes info` lists which ones
-a recipe accepts.
+than a port. Omit it and the blueprint defaults to `<service>.localhost`. Extra
+blueprint options go through `--opt key=value`. `mx blueprints info` lists which ones
+a blueprint accepts.
 
-Some recipes carry optional features that are off by default. Switch them on
+Some blueprints carry optional features that are off by default. Switch them on
 with `--with`, or answer the questions `mx add` asks when it runs on a
 terminal (`--no-prompt` takes the defaults):
 
 ```bash
-mx add web --recipe laravel-rust --with scheduler,storage
+mx add web --blueprint laravel-rust --with scheduler,storage
 ```
 
-Recipes that also declare backing services (Postgres, Redis) drop their compose
+Blueprints that also declare backing services (Postgres, Redis) drop their compose
 files in at the same time, so `docker/compose/` grows `db.yml` and `redis.yml`
 on the first `mx add` that needs them.
 
 :::note[What lands, and what you still run]
 `mx add` gives you the operational layer (compose, dockerfile, env, routing) plus
-a source tree with the recipe's structure and a health endpoint. Where a recipe
+a source tree with the blueprint's structure and a health endpoint. Where a blueprint
 declares a framework initializer, `mx add` runs it: `astro`, `laravel-rust`,
 `nuxt` and `zola` call their own starter and print `Scaffolded with: <command>`, so the app arrives
 as the framework would have made it with mx's wiring layered on top. You still run
 the dependency install (`npm install`, `cargo build`, `composer install`) the
-first time. Each recipe prints its exact next steps when it finishes.
+first time. Each blueprint prints its exact next steps when it finishes.
 
 A second `mx add` over a service that already has an app skips the scaffolder and
 says so. To start that app over from the framework's own starter, the
-recipes with an initializer accept `--opt force_init=true`, which **deletes**
+blueprints with an initializer accept `--opt force_init=true`, which **deletes**
 `apps/<service>/` and re-runs the initializer before mx's wiring is layered back
 on. It is destructive by design; anything you wrote in that directory goes with
 it.
@@ -100,7 +100,7 @@ not sure: a value that is already real, generated earlier or typed by you, is
 never overwritten.
 
 That is what makes the quickstart above hold with **no hand edits**. `mx new`,
-`mx add` with a recipe that brings Postgres, then `make dev`, and the database
+`mx add` with a blueprint that brings Postgres, then `make dev`, and the database
 comes up with credentials the application can actually authenticate with.
 `make dev` runs the same step on every start, so a service added later is covered
 too. There is nothing to fill in first.
@@ -142,7 +142,7 @@ production targets of a service share one image tag, and `make up` never
 carries a dev override. `make up s=api` restarts only `api` in production mode
 and leaves the rest of the stack as it was. `make prod` takes the whole stack
 down, rebuilds, and starts every service the selected compose files define, which brings a
-recipe's sidecars (a queue worker, a scheduler) up with the app.
+blueprint's sidecars (a queue worker, a scheduler) up with the app.
 
 Then:
 
@@ -168,4 +168,4 @@ service listening on 3000 internally and never collide.
 
 - [The folder contract](/docs/start/folder-contract/): what you just created
 - [The router](/docs/framework/router/): how the hostname routing works
-- [Recipes](/docs/framework/recipes/): what is available, and what each carries
+- [Blueprints](/docs/framework/blueprints/): what is available, and what each carries

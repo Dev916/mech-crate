@@ -1,6 +1,6 @@
 ---
 title: Architecture diagrams
-description: The five diagrams that explain MechCrate. Ecosystem topology, the folder contract, compose layering, the AI loop, and the recipe install flow.
+description: The five diagrams that explain MechCrate. Ecosystem topology, the folder contract, compose layering, the AI loop, and the blueprint install flow.
 sidebar:
   order: 10
 ---
@@ -59,9 +59,9 @@ merge. The same markdown is published here under
 
 <AiLoop />
 
-## Recipe install flow
+## Blueprint install flow
 
-`mx add` is not a file copier. A recipe manifest declares options, placeholders,
+`mx add` is not a file copier. A blueprint manifest declares options, placeholders,
 directories, an optional framework scaffold command and a set of templates; mx
 resolves them in order, lands the compose files, dockerfiles and env file, writes
 the Traefik labels for your domain, and hands you a `make dev` that works.

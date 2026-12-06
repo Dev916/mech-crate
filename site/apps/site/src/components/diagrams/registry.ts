@@ -49,9 +49,9 @@ export const DIAGRAMS: Record<DiagramName, DiagramMeta> = {
       'Agents read the corpus through the MCP rag_context tool. The research pipeline writes to it, but only through a pull request a human merges, so the corpus grows on purpose.',
   },
   'recipe-install-flow': {
-    title: 'Recipe install flow',
+    title: 'Blueprint install flow',
     caption:
-      'mx add reads a recipe manifest, expands its placeholders, scaffolds the framework app, lands the compose, dockerfile and env files, and writes the router labels. Then make dev.',
+      'mx add reads a blueprint manifest, expands its placeholders, scaffolds the framework app, lands the compose, dockerfile and env files, and writes the router labels. Then make dev.',
   },
 };
 

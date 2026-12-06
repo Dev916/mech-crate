@@ -105,7 +105,7 @@ minutes. `make install` installs to a system prefix instead and needs elevated
 permissions. Set `MECH_CRATE_ROOT` to the repository root when you want a
 command to resolve templates straight out of the checkout.
 
-mx keeps its global state (configuration, credentials, cached recipes, the
+mx keeps its global state (configuration, credentials, cached blueprints, the
 router and installed releases) in `~/.mech-crate`. Set `MX_HOME` to use another
 directory; the CLI, the MCP server and the generated `make` targets all read it.
 
@@ -167,7 +167,7 @@ is a symlink flip back. The previous release is kept; older ones are pruned.
 ## Templates
 
 The first `mx` command that needs them installs the project templates and
-recipes to `~/.mech-crate`; updates refresh them automatically. You can do it
+blueprints to `~/.mech-crate`; updates refresh them automatically. You can do it
 explicitly:
 
 ```bash

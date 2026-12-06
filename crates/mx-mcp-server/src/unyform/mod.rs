@@ -1,7 +1,7 @@
 //! Unyform API Client
 //!
 //! HTTP client for interacting with the Unyform.ai API.
-//! Handles authentication, recipe management, and user operations.
+//! Handles authentication, blueprint management, and user operations.
 
 use mx_lib::unyform::{org_url, resolve_org_slug};
 use reqwest::Client;
@@ -81,7 +81,7 @@ pub struct LoginResponse {
     pub user: UserInfo,
 }
 
-/// Recipe summary
+/// Blueprint summary
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecipeSummary {
     pub id: String,
@@ -93,13 +93,13 @@ pub struct RecipeSummary {
     pub source_repos_count: usize,
 }
 
-/// Recipe list response
+/// Blueprint list response
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecipeListResponse {
     pub recipes: Vec<RecipeSummary>,
 }
 
-/// Recipe version
+/// Blueprint version
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecipeVersion {
     pub version: String,
@@ -107,7 +107,7 @@ pub struct RecipeVersion {
     pub is_latest: bool,
 }
 
-/// Recipe versions response
+/// Blueprint versions response
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecipeVersionsResponse {
     pub recipe_id: String,
@@ -115,7 +115,7 @@ pub struct RecipeVersionsResponse {
     pub versions: Vec<RecipeVersion>,
 }
 
-/// Full recipe data
+/// Full blueprint data
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Recipe {
     pub id: String,
@@ -358,7 +358,7 @@ impl UnyformClient {
         Ok(response.json().await?)
     }
 
-    /// List recipes for the default organization
+    /// List blueprints for the default organization
     pub async fn list_recipes(&self) -> Result<RecipeListResponse, UnyformError> {
         let url = self.get_url()?;
         let auth = self.get_auth_header()?;
@@ -375,14 +375,14 @@ impl UnyformClient {
             let error: ApiError = response
                 .json()
                 .await
-                .map_err(|_| UnyformError::Api("Failed to list recipes".to_string()))?;
+                .map_err(|_| UnyformError::Api("Failed to list blueprints".to_string()))?;
             return Err(UnyformError::Api(error.error.message));
         }
 
         Ok(response.json().await?)
     }
 
-    /// Get recipe versions
+    /// Get blueprint versions
     pub async fn get_recipe_versions(
         &self,
         recipe_name: &str,
@@ -413,7 +413,7 @@ impl UnyformClient {
         Ok(response.json().await?)
     }
 
-    /// Get a specific recipe version
+    /// Get a specific blueprint version
     pub async fn get_recipe(
         &self,
         recipe_name: &str,
@@ -452,14 +452,14 @@ impl UnyformClient {
             let error: ApiError = response
                 .json()
                 .await
-                .map_err(|_| UnyformError::Api("Failed to get recipe".to_string()))?;
+                .map_err(|_| UnyformError::Api("Failed to get blueprint".to_string()))?;
             return Err(UnyformError::Api(error.error.message));
         }
 
         Ok(response.json().await?)
     }
 
-    /// Cache a recipe locally
+    /// Cache a blueprint locally
     pub fn cache_recipe(&self, org: &str, recipe: &Recipe) -> Result<PathBuf, UnyformError> {
         let recipes_dir = mech_crate_home()
             .join("recipes")
@@ -494,7 +494,7 @@ impl UnyformClient {
         Ok(recipe_path)
     }
 
-    /// List cached recipes
+    /// List cached blueprints
     pub fn list_cached_recipes(&self) -> Result<Vec<(String, String, Vec<String>)>, UnyformError> {
         let recipes_dir = mech_crate_home().join("recipes");
 
@@ -539,7 +539,7 @@ impl UnyformClient {
         Ok(result)
     }
 
-    /// Clear cached recipes
+    /// Clear cached blueprints
     pub fn clear_cache(&self) -> Result<(), UnyformError> {
         let recipes_dir = mech_crate_home().join("recipes");
 
@@ -557,7 +557,7 @@ impl Default for UnyformClient {
 }
 
 /// The MechCrate home, resolved exactly as the CLI resolves it (`$MX_HOME`,
-/// else `~/.mech-crate`), so both clients share one session and one recipe
+/// else `~/.mech-crate`), so both clients share one session and one blueprint
 /// cache.
 fn mech_crate_home() -> PathBuf {
     mx_lib::home_dir().unwrap_or_else(|_| PathBuf::from(".mech-crate"))

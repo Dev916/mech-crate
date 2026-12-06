@@ -1,23 +1,23 @@
 ---
-title: "Recipe Authoring Guide"
+title: "Blueprint Authoring Guide"
 category: process
 languages: []
 complexity: intermediate
 use_cases:
-  - "authoring a new MechCrate recipe"
+  - "authoring a new MechCrate blueprint"
   - "writing the recipe.json specification"
   - "structuring Docker and supervisor config"
   - "setting up internal reverse proxying"
-summary: "A comprehensive guide for creating MechCrate recipes, reusable application templates with Docker orchestration, process management, and reverse proxying."
+summary: "A comprehensive guide for creating MechCrate blueprints, reusable application templates with Docker orchestration, process management, and reverse proxying."
 ---
 
-# Recipe Authoring Guide
+# Blueprint Authoring Guide
 
-A comprehensive guide for creating MechCrate recipes—reusable application templates with Docker orchestration, process management, and reverse proxying.
+A comprehensive guide for creating MechCrate blueprints—reusable application templates with Docker orchestration, process management, and reverse proxying.
 
 ## Table of Contents
 
-1. [Recipe Structure Overview](#recipe-structure-overview)
+1. [Blueprint Structure Overview](#recipe-structure-overview)
 2. [The recipe.json Specification](#the-recipejson-specification)
 3. [Docker Structure and Templating](#docker-structure-and-templating)
 4. [System Files and Filesystem Mirroring](#system-files-and-filesystem-mirroring)
@@ -31,9 +31,9 @@ A comprehensive guide for creating MechCrate recipes—reusable application temp
 
 ---
 
-## Recipe Structure Overview
+## Blueprint Structure Overview
 
-A recipe is a self-contained template that generates a complete service with application code, Docker infrastructure, and orchestration. Each recipe follows this structure:
+A blueprint is a self-contained template that generates a complete service with application code, Docker infrastructure, and orchestration. Each blueprint follows this structure:
 
 ```
 templates/recipes/[recipe-name]/
@@ -60,7 +60,7 @@ templates/recipes/[recipe-name]/
 │                   └── bin/
 │                       └── entrypoint
 ├── README.md               # Service documentation
-└── recipe.json             # Recipe manifest
+└── recipe.json             # Blueprint manifest
 ```
 
 ### Key Concepts
@@ -68,13 +68,13 @@ templates/recipes/[recipe-name]/
 1. **Application Code** (`app/`): The actual service source code
 2. **Docker Infrastructure** (`docker/`): All container-related files
 3. **System Files** (`docker/system/app/`): Files mirrored into container filesystem
-4. **Recipe Manifest** (`recipe.json`): Defines placeholders, templates, and install steps
+4. **Blueprint Manifest** (`recipe.json`): Defines placeholders, templates, and install steps
 
 ---
 
 ## The recipe.json Specification
 
-The `recipe.json` file is the heart of a recipe—it defines how templates are processed and what the recipe produces.
+The `recipe.json` file is the heart of a blueprint—it defines how templates are processed and what the blueprint produces.
 
 ### Complete Schema
 
@@ -82,7 +82,7 @@ The `recipe.json` file is the heart of a recipe—it defines how templates are p
 {
   "name": "recipe-name",
   "title": "Human-Readable Title",
-  "description": "Brief description of what this recipe provides",
+  "description": "Brief description of what this blueprint provides",
   "version": "1.0",
 
   "features": [
@@ -180,8 +180,8 @@ The `recipe.json` file is the heart of a recipe—it defines how templates are p
 
 ### Optional features: conditions, conditional blocks, prompts
 
-A recipe can ship wiring that is off unless the user asks for it. Four pieces
-work together (the `laravel-rust` recipe uses all of them):
+A blueprint can ship wiring that is off unless the user asks for it. Four pieces
+work together (the `laravel-rust` blueprint uses all of them):
 
 1. **A boolean option with a `prompt`.** `mx add` asks the question on a
    terminal when the option was not given; `--no-prompt`, a pipe, CI and agents
@@ -256,7 +256,7 @@ work together (the `laravel-rust` recipe uses all of them):
    and does not abort the install, so make it idempotent and make it exit 0
    when its target file is not there.
 
-Test both shapes: the conformance suite installs every recipe with defaults,
+Test both shapes: the conformance suite installs every blueprint with defaults,
 so add a test that installs with the features on and runs
 `docker compose config` over the result.
 
@@ -270,13 +270,13 @@ so add a test that installs with the features on and runs
 
 ## CLI-based App Scaffolding (`init_app`)
 
-For recipes that have an official project scaffolder (Nuxt, Astro, Zola, etc.), prefer generating the base application via the official CLI and then layering MechCrate “overlays” (Docker, configs, small app additions) on top.
+For blueprints that have an official project scaffolder (Nuxt, Astro, Zola, etc.), prefer generating the base application via the official CLI and then layering MechCrate “overlays” (Docker, configs, small app additions) on top.
 
 ### How it works
 
-- `init_app` runs **before** `directories` and `templates` during `mx add ... --recipe=<name>`.
+- `init_app` runs **before** `directories` and `templates` during `mx add ... --blueprint=<name>`.
 - It runs a single shell `command` (after placeholder interpolation) in `cwd`.
-- Idempotence is supported via `skip_if_exists` (default true) and an optional `--force-init` recipe option that deletes `apps/{{SERVICE_NAME}}` first.
+- Idempotence is supported via `skip_if_exists` (default true) and an optional `--force-init` blueprint option that deletes `apps/{{SERVICE_NAME}}` first.
 
 ### Recommended option pattern
 
@@ -315,11 +315,11 @@ Add an overridable option and placeholder:
 - Keep `templates/app/...` as an **overlay**, not a full app replacement:
   - Prefer copying a small set of files (e.g. health endpoint) instead of `app/` wholesale.
   - This ensures the official scaffold remains the canonical baseline.
-- The scaffolder owns the app; the recipe owns the infra plus a small,
+- The scaffolder owns the app; the blueprint owns the infra plus a small,
   dependency-free overlay (astro and nuxt ship only a health endpoint).
   Concretely:
   - Do not ship `package.json`, a lockfile, the framework config, or starter
-    pages. The scaffolder writes its own, and anything the recipe ships beside
+    pages. The scaffolder writes its own, and anything the blueprint ships beside
     them either never lands or fights the generated app. A payload file that
     `recipe.json` does not map fails the conformance suite.
   - An overlay file must not import a package the scaffold does not install.
@@ -1042,14 +1042,14 @@ MechCrate uses a two-network pattern for services:
 
 ### Production (`service.yml`)
 
-Five rules the conformance suite enforces on every compose file a recipe ships,
+Five rules the conformance suite enforces on every compose file a blueprint ships,
 because `docker compose config` is blind to all five. The first two live in
 `crates/mx-lib/tests/templates_compose_hygiene.rs`, the third in
 `crates/mx-lib/tests/templates_env_precedence.rs`, the fourth in
 `templates_compose_ports.rs` and the fifth in `templates_traefik_labels.rs`:
 
 - **Never set `container_name`.** Container names are a Docker-daemon-wide
-  namespace, so two projects whose recipes both pin `db` cannot run at the same
+  namespace, so two projects whose blueprints both pin `db` cannot run at the same
   time (`Conflict. The container name "/db" is already in use`). Leave it unset
   and compose derives `<project>-<service>-<index>`, unique per project. Service
   names are what `depends_on`, `make sh s=…` and Traefik labels address, and
@@ -1062,7 +1062,7 @@ because `docker compose config` is blind to all five. The first two live in
   `.env.secrets`, then `.env.<service>`.** Compose applies the entries in order
   and the last one wins, so any other order silently inverts the layering for
   whichever key is defined twice. A service that reads `.env.shared` must also
-  read `.env.secrets`; a db-bearing recipe that omits it ships a service whose
+  read `.env.secrets`; a db-bearing blueprint that omits it ships a service whose
   credentials never arrive.
 - **Never publish a bare host port.** A literal `"5432:5432"` is a claim on the
   whole workstation, and the second mx stack to boot dies on `Bind for
@@ -1074,7 +1074,7 @@ because `docker compose config` is blind to all five. The first two live in
   `"${LEPTOS_RELOAD_HOST_PORT:-3001}:3001"`. The test knows the classification per
   container port and fails deliberately on one it has never seen, because
   publishing a host port is a design call rather than a formality. If nothing is
-  listening behind a publish, delete it: three recipes published 24678 for "Vite
+  listening behind a publish, delete it: three blueprints published 24678 for "Vite
   HMR" that no process ever bound, and holding it stopped sibling stacks booting.
 - **Qualify every Traefik name with the compose project.** Traefik keeps one
   router table, one service table and one middleware table per provider for the
@@ -1444,10 +1444,10 @@ labels:
 
 ---
 
-## Checklist for New Recipes
+## Checklist for New Blueprints
 
 - [ ] `recipe.json` with all placeholders
-- [ ] `app/` with complete application code, or, for a recipe with `init_app`,
+- [ ] `app/` with complete application code, or, for a blueprint with `init_app`,
       only the overlay files `recipe.json` maps (no `package.json` or lockfile)
 - [ ] `docker/dockerfiles/app.Dockerfile` with multi-stage build
 - [ ] `docker/system/app/` with filesystem mirror:
@@ -1468,8 +1468,8 @@ labels:
 - [ ] `config/env.service` environment template
 - [ ] `README.md` with setup instructions
 - [ ] Health check endpoint in application
-- [ ] Test with `mx router up && mx add <name> --recipe=<recipe>`
+- [ ] Test with `mx router up && mx add <name> --blueprint=<blueprint>`
 
 ---
 
-*End of Recipe Authoring Guide*
+*End of Blueprint Authoring Guide*

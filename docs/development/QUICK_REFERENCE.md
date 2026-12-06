@@ -129,7 +129,7 @@ cargo build --release
 MECH_CRATE_ROOT=$(pwd) ./target/release/mx init
 
 # 3. Use anywhere - no env vars needed!
-./target/release/mx recipes list
+./target/release/mx blueprints list
 ./target/release/mx doctor
 ./target/release/mx new my-project
 ```
@@ -140,9 +140,9 @@ MECH_CRATE_ROOT=$(pwd) ./target/release/mx init
 mx init                  # Install MechCrate templates
 mx init --update         # Update templates (keep config)
 mx doctor                # Check system health
-mx recipes list          # List available recipes
+mx blueprints list          # List available recipes
 mx new myproject         # Create new project
-mx add api --recipe rust-api  # Add service with recipe
+mx add api --blueprint rust-api  # Add service with recipe
 mx router install        # Install global Traefik
 mx router up             # Start router
 mx mcp build             # Build MCP server

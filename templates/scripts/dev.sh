@@ -23,7 +23,7 @@ if [ -z "$files" ]; then
     fi
     echo ""
     echo "Add a service first:"
-    echo "  mx add api --recipe=nuxt"
+    echo "  mx add api --blueprint=nuxt"
     echo ""
     echo "Available services:"
     ls -1 docker/compose/*.yml 2>/dev/null | xargs -n1 basename | sed 's/.yml$//' | grep -v '.dev$' | sed 's/^/  - /' || true

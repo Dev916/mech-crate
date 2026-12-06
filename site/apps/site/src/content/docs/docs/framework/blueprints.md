@@ -1,24 +1,33 @@
 ---
-title: Recipes
-description: What ships in the box, what each recipe carries, the measured apply status, and how to write your own.
+title: Blueprints
+description: What ships in the box, what each blueprint carries, the measured apply status, and how to write your own.
 sidebar:
   order: 3
 ---
 
-A recipe is a production-shaped service definition. It carries the decisions of
+A blueprint is a production-shaped service definition. It carries the decisions of
 the stack it came from: dependency choices, dockerfile targets, a dev override,
 a health endpoint, admin tooling, deploy configuration. `mx add` applies all of
 it in one motion.
 
+:::note[Blueprints were called recipes]
+Before mx 0.1.13 these were "recipes". The old spellings still work, so
+`mx recipes list` and `mx add --recipe` do what `mx blueprints list` and
+`mx add --blueprint` do. The files kept their names: a blueprint is still
+described by `recipe.json`, lives under `templates/recipes/`, and is recorded
+in `docker/.config/recipe-lock.json`. Unyform derives blueprints from your
+repositories; mx ships ones built from scratch. They are the same thing.
+:::
+
 ```bash
-mx recipes list                                      # what is installed
-mx recipes info rust-api                             # options, features, services
-mx add api --recipe rust-api --domain api.localhost  # apply it
+mx blueprints list                                      # what is installed
+mx blueprints info rust-api                             # options, features, services
+mx add api --blueprint rust-api --domain api.localhost  # apply it
 ```
 
 ## What ships
 
-| Recipe | Version | Apply | What it carries |
+| Blueprint | Version | Apply | What it carries |
 |---|---|---|---|
 | `astro` | 2.1 | ✅ | Astro 5 with Vue 3 islands, SSR, shadcn-vue, PrimeVue, global state, Cloudflare deployment. Brings `db` and `redis`. |
 | `laravel` | 12.0 | ✅ | Laravel 12 + Octane (Swoole), Filament admin, Inertia.js SSR. Brings a worker, a scheduler, `db` and `redis`. |
@@ -31,14 +40,14 @@ mx add api --recipe rust-api --domain api.localhost  # apply it
 
 :::note[How that column was measured]
 Run, not asserted. On 2026-08-25, against a build of this repository, a scratch
-project was created outside the repo with `mx new` and then each recipe applied
+project was created outside the repo with `mx new` and then each blueprint applied
 into it:
 
 ```bash
-mx add svc<recipe> --recipe <recipe> --domain svc<recipe>.localhost
+mx add svc<blueprint> --blueprint <blueprint> --domain svc<blueprint>.localhost
 ```
 
-All seven recipes shipped at the time exited `0` and landed their compose files, dockerfiles and env files.
+All seven blueprints shipped at the time exited `0` and landed their compose files, dockerfiles and env files.
 `laravel-rust` was added on 2026-12-04 and measured the same way, then booted:
 `make dev` served the app and hot-reloaded it through the router, and the
 production target built and served it.
@@ -46,47 +55,47 @@ This supersedes the ⚠️ markers the README carried for `laravel`, `rust-worke
 and `zola`, which described a Tera templating defect that has since been fixed.
 
 Two later fixes are now gated rather than measured by hand. Every installed
-recipe's assembled dev config has to pass `docker compose config` straight after
+blueprint's assembled dev config has to pass `docker compose config` straight after
 `mx add`, against the file set `compose_context_files` hands `make dev`, and no
-recipe may reference a compose file it does not ship. That net was built for the
-`astro` recipe, which declared `include:` entries for `db.yml` and `redis.yml`
+blueprint may reference a compose file it does not ship. That net was built for the
+`astro` blueprint, which declared `include:` entries for `db.yml` and `redis.yml`
 while shipping neither, and it immediately caught `rust-worker` depending on the
-same two services without defining them. And `mx add` now runs a recipe's
+same two services without defining them. And `mx add` now runs a blueprint's
 framework scaffolder for real, which it previously skipped every single time.
 
 What the column still does **not** claim. "Applies" is not "builds": you still
-run the dependency install yourself, and every recipe prints its exact next steps
+run the dependency install yourself, and every blueprint prints its exact next steps
 when it finishes.
 
 Three further gates joined since. Every `env_file` list in every shipped compose
 file has to follow the documented layering (`.env.shared` then `.env.secrets`
-then `.env.<service>`), and a db-bearing recipe has to carry `.env.secrets` at
-all. No recipe may pin a `container_name` or join an `external: true` network mx
+then `.env.<service>`), and a db-bearing blueprint has to carry `.env.secrets` at
+all. No blueprint may pin a `container_name` or join an `external: true` network mx
 does not create, both of which render clean through `docker compose config` and
-then fail at `up`. And no recipe may ship a `__GENERATE_*__` placeholder that
+then fail at `up`. And no blueprint may ship a `__GENERATE_*__` placeholder that
 nothing replaces, which is what used to leave `rust-api` with a literal
 `__GENERATE_DB_PASSWORD__` as its database password.
 :::
 
-## A recipe boots unaided
+## A blueprint boots unaided
 
-`mx new`, `mx add <svc> --recipe <r>`, `make dev`. No hand edit in between, for
-every recipe that brings Postgres with it.
+`mx new`, `mx add <svc> --blueprint <r>`, `make dev`. No hand edit in between, for
+every blueprint that brings Postgres with it.
 
 That is new. `scripts/init.sh` used to copy `.env.secrets.template` verbatim,
 leaving `DB_USER`, `DB_PASSWORD` and `DB_NAME` empty, and Postgres refuses to
 initialize with an empty password. `scripts/generate-secrets.sh` is now the single
-generation point every recipe shares: `make init` runs it, `make dev` runs
+generation point every blueprint shares: `make init` runs it, `make dev` runs
 `make init`, and it fills only what is still empty or still a placeholder. See
 [Compose &amp; env conventions](/docs/framework/compose-env/#the-three-env-layers).
 
 ## Optional features: `--with` and prompts
 
-A recipe can ship features that are off unless you ask for them. `laravel-rust`
+A blueprint can ship features that are off unless you ask for them. `laravel-rust`
 has four:
 
 ```bash
-mx add web --recipe laravel-rust --with scheduler,ssr,reverb,storage
+mx add web --blueprint laravel-rust --with scheduler,ssr,reverb,storage
 ```
 
 | Feature | What you get |
@@ -97,7 +106,7 @@ mx add web --recipe laravel-rust --with scheduler,ssr,reverb,storage
 | `storage` | S3 object storage on a local emulator, routed at `storage.<domain>`, as the app's default disk |
 
 `--with a,b` is shorthand for `--opt a=true --opt b=true`, and a name the
-recipe does not declare is an error rather than a silent no-op. Run `mx add` on
+blueprint does not declare is an error rather than a silent no-op. Run `mx add` on
 a terminal without the flag and it asks about each feature instead.
 `--no-prompt` skips the questions; so does any non-interactive caller (a pipe,
 CI, an agent through the MCP server), which gets the defaults.
@@ -129,7 +138,7 @@ binary.
 over from the framework's own starter:
 
 ```bash
-mx add site --recipe astro --opt force_init=true
+mx add site --blueprint astro --opt force_init=true
 ```
 
 This **deletes** `apps/site/` and re-runs the initializer before mx's wiring is
@@ -137,12 +146,12 @@ layered back on. Destructive by design, and it refuses any `target_dir` that
 escapes the project rather than following it outward.
 
 :::note[The division of labour inside an Astro service]
-Worth stating because getting it wrong is what broke the recipe. The scaffolder
+Worth stating because getting it wrong is what broke the blueprint. The scaffolder
 (`create-astro`) owns `package.json`, `tsconfig.json` and the app payload. The
-recipe owns the infrastructure (compose, dockerfiles, env) plus exactly one app
+blueprint owns the infrastructure (compose, dockerfiles, env) plus exactly one app
 file: a dependency-free `/api/health`. It has to run on a fresh scaffold with
 nothing installed but `astro` itself, which is why it imports nothing. It used to
-import `@/lib/db` and `@/lib/redis` from a payload the recipe never installed,
+import `@/lib/db` and `@/lib/redis` from a payload the blueprint never installed,
 under a path alias the scaffolded `tsconfig.json` never defines, so `/api/health`
 answered 500 on every new service and the container healthcheck never passed.
 
@@ -155,14 +164,14 @@ the app's call (`astro add node`), because the scaffolder owns
 route is prerendered to `dist/api/health`.
 
 `nuxt` follows the same division: `nuxi init` owns `package.json`, the
-framework config and the app tree, and the recipe ships only
+framework config and the app tree, and the blueprint ships only
 `server/api/health.get.ts`. A fresh scaffold has no lockfile, so the dockerfiles
 run `npm ci` only when one exists and `npm install` otherwise.
 :::
 
 :::note[The same division inside a Laravel for Rust service]
 `laravel new --rust` owns the app: `Cargo.toml`, `package.json`,
-`vite.config.ts`, `src/` and `resources/`. The recipe owns the infrastructure
+`vite.config.ts`, `src/` and `resources/`. The blueprint owns the infrastructure
 plus two app files: `MECHCRATE.md` with the stack's notes, and
 `vite.config.mx.ts`, which imports the app's own Vite config and changes only
 where Vite listens and where the browser finds it. That second file is what
@@ -181,15 +190,15 @@ the exact version an app depends on. The corpus has the operational detail:
 
 ## What `mx add` actually does
 
-`mx add` reads the recipe manifest and works through it in order:
+`mx add` reads the blueprint manifest and works through it in order:
 
 1. **Options**: defaults from the manifest, overridden by `--domain`, any
    `--opt key=value` and any `--with feature`. On a terminal, options the
-   recipe marks with a prompt and that you did not pass are asked for. `mx recipes info <name>` lists what a recipe accepts;
+   blueprint marks with a prompt and that you did not pass are asked for. `mx blueprints info <name>` lists what a blueprint accepts;
    `rust-api`, for example, takes `rust`, `port` and `domain`.
 2. **Placeholders**: `{{SERVICE_NAME}}`, the port, the domain and the rest are
    substituted through every template.
-3. **Framework scaffold** (`init_app`, where a recipe declares one): `astro`,
+3. **Framework scaffold** (`init_app`, where a blueprint declares one): `astro`,
    `laravel-rust`, `nuxt` and `zola` run the framework's own initializer here. `mx add` prints
    `Scaffolding the app…` and then the command it used, or
    `Scaffolder skipped: <dir> already holds an app` when the target is not empty.
@@ -202,93 +211,93 @@ the exact version an app depends on. The corpus has the operational detail:
    `docker/.config/.env.<service>`.
 6. **Router labels**: the `Host()` rule for your `--domain` and the
    `devmesh-traefik` wiring.
-7. **Post-install**: anything the recipe declares: renames, `.gitignore`
+7. **Post-install**: anything the blueprint declares: renames, `.gitignore`
    entries, commands, and the secret keys it needs generated.
-8. **Lock**: the recipe, its version, the options you chose and a hash of every
+8. **Lock**: the blueprint, its version, the options you chose and a hash of every
    file it rendered are recorded in `docker/.config/recipe-lock.json`. Commit
    that file; it is what makes the next section possible.
 
 Templates and post-install steps can be conditional on an option, which is how
 an optional feature installs nothing at all when it is off.
 
-Recipes that need backing services also drop `db.yml` / `redis.yml` in, once.
+Blueprints that need backing services also drop `db.yml` / `redis.yml` in, once.
 
 A scaffolder command has to be non-interactive, because `mx add` runs it without a
 terminal. The shipped defaults carry the flags that make that true, and a command
 that exits `0` while leaving the target empty is treated as a failure rather than
 a success, with the command, its working directory and both streams reported. To
 use a different starter, pass your own:
-`mx add site --recipe astro --opt init_cmd='...'`.
+`mx add site --blueprint astro --opt init_cmd='...'`.
 
-The corpus has the long-form version of this, including how recipes and the build
+The corpus has the long-form version of this, including how blueprints and the build
 system fit together:
 
-**→ [mx recipes and build](/docs/corpus/process/mx-recipes-and-build/)**
+**→ [mx blueprints and build](/docs/corpus/process/mx-recipes-and-build/)**
 
-## Updating a service from its recipe
+## Updating a service from its blueprint
 
-Recipes change: a Dockerfile gets a fix, a compose file gains a healthcheck.
+Blueprints change: a Dockerfile gets a fix, a compose file gains a healthcheck.
 `mx upgrade` refreshes the project's tooling (`make/`, `scripts/`), but it does
-not touch the files a recipe generated, because you are expected to edit those.
+not touch the files a blueprint generated, because you are expected to edit those.
 Two commands cover them instead:
 
 ```bash
-mx recipes diff api      # what does the recipe render now that this project lacks?
-mx recipes update api    # apply the changes that do not touch your edits
+mx blueprints diff api      # what does the blueprint render now that this project lacks?
+mx blueprints update api    # apply the changes that do not touch your edits
 ```
 
-`diff` renders the recipe again, with the options recorded at `mx add`, into a
-scratch directory, and compares three things per file: what the recipe
+`diff` renders the blueprint again, with the options recorded at `mx add`, into a
+scratch directory, and compares three things per file: what the blueprint
 installed (the hash in the lock), the file in your project, and the new render.
 That says who changed it:
 
 | Listed as | Meaning | `update` |
 |---|---|---|
-| `recipe changed` | The recipe changed it; you did not | applies it |
-| `new in recipe` | The recipe renders a file it did not before | adds it |
-| `removed from recipe` | The recipe dropped it; you never changed it | asks; keeps it by default |
-| `both changed` | You and the recipe both changed it | skips it |
-| `edited locally` | You changed it; the recipe did not | nothing to do |
-| `deleted locally` | You deleted it; the recipe did not change it | nothing to do |
+| `blueprint changed` | The blueprint changed it; you did not | applies it |
+| `new in blueprint` | The blueprint renders a file it did not before | adds it |
+| `removed from blueprint` | The blueprint dropped it; you never changed it | asks; keeps it by default |
+| `both changed` | You and the blueprint both changed it | skips it |
+| `edited locally` | You changed it; the blueprint did not | nothing to do |
+| `deleted locally` | You deleted it; the blueprint did not change it | nothing to do |
 
 For a skipped file, read the diff and either port the change by hand or take
-the recipe's version with `mx recipes update api --only <path>`. `--force` takes
-the recipe's version of every file. Both keep your version as `<file>.bak`.
+the blueprint's version with `mx blueprints update api --only <path>`. `--force` takes
+the blueprint's version of every file. Both keep your version as `<file>.bak`.
 `--dry-run` lists what would happen and writes nothing, and
-`mx recipes diff api --exit-code` exits 1 when the recipe has changes, for CI.
+`mx blueprints diff api --exit-code` exits 1 when the blueprint has changes, for CI.
 
 `update` shows the plan and asks before it writes. In a script, where there is
-nobody to ask, pass `--yes`. A file the recipe dropped is never deleted on a
+nobody to ask, pass `--yes`. A file the blueprint dropped is never deleted on a
 plain yes: on a terminal you are asked about each one, and with `--yes` it is
-kept. Delete one by naming it: `mx recipes update api --only <path>`.
+kept. Delete one by naming it: `mx blueprints update api --only <path>`.
 
 Rendering runs no scaffolder and no command, so `diff` is safe to run at any
 time. Pass `--opt key=value` to compare against different options, for example
 to see what switching a feature on would add; `update` then records them.
 
-A service added before mx 0.1.12 has no lock entry. Name its recipe once:
+A service added before mx 0.1.12 has no lock entry. Name its blueprint once:
 
 ```bash
-mx recipes diff web --recipe zola
-mx recipes update web --recipe zola --only docker/dockerfiles/web/app
+mx blueprints diff web --blueprint zola
+mx blueprints update web --blueprint zola --only docker/dockerfiles/web/app
 ```
 
 Without a recorded base, a file that differs is listed as `differs` (or
 `missing`): mx can see the difference but not which side made it, so `update`
 applies those only with `--only` or `--force`. The first `update` records the
-service, and from then on files you took from the recipe are tracked normally.
+service, and from then on files you took from the blueprint are tracked normally.
 
 ## Writing your own
 
-Recipes are directories of templates plus a `recipe.json` manifest that declares
+Blueprints are directories of templates plus a `recipe.json` manifest that declares
 options, placeholders, directories, templates, an optional `init_app` command and
 optional post-install steps. Optional features are built from four small
 pieces: an option with a `prompt`, a `condition` on a template mapping,
 `# mx:if NAME` / `# mx:endif` blocks inside a template file, and
 `post_install.secrets`. The full authoring guide (manifest schema,
-placeholder rules, the conformance tests a recipe has to pass) is in the corpus:
+placeholder rules, the conformance tests a blueprint has to pass) is in the corpus:
 
-**→ [Recipe Authoring Guide](/docs/corpus/process/recipe-authoring-guide/)**
+**→ [Blueprint Authoring Guide](/docs/corpus/process/recipe-authoring-guide/)**
 
 Also useful while authoring:
 [Docker assembly guide](/docs/corpus/docker/docker-assembly-guide/) for the
@@ -296,8 +305,8 @@ dockerfile and compose halves, and
 [Compose &amp; env conventions](/docs/framework/compose-env/) for what your
 generated compose files have to honour.
 
-## Remote recipes
+## Remote blueprints
 
-`mx recipes pull`, `mx recipes versions` and `mx recipes cache` work against
+`mx blueprints pull`, `mx blueprints versions` and `mx blueprints cache` work against
 Unyform-hosted blueprints. That path is optional and needs an account; local
-recipes need neither. See [Remote blueprints](/docs/framework/unyform/).
+blueprints need neither. See [Remote blueprints](/docs/framework/unyform/).

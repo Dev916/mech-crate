@@ -26,6 +26,11 @@ import { mechcrateSitemap } from './src/integrations/sitemap.ts';
 export default defineConfig({
   site: 'https://mechcrate.dev',
 
+  // Blueprints were called recipes until mx 0.1.13; keep the old page URL alive.
+  redirects: {
+    '/docs/framework/recipes/': '/docs/framework/blueprints/',
+  },
+
   integrations: [
     starlight({
       title: 'MechCrate',

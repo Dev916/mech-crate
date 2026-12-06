@@ -160,7 +160,7 @@ rather than a cosmetic choice: container names are a Docker-daemon-wide
 namespace, so two projects whose compose files both declared `db` could not run
 at the same time. The second one failed with
 `Conflict. The container name "/db" is already in use`. Those pins are gone from
-every template and every recipe, and a conformance test keeps them gone.
+every template and every blueprint, and a conformance test keeps them gone.
 
 Compose now derives the name itself:
 
@@ -173,7 +173,7 @@ labels and every `s=<service>` on the `make` line address services, so all of
 that behaves exactly as before. Upgrading does not change a single compose file
 of yours either, because compose files are yours and an upgrade never rewrites
 them. What changes is what you get after you adopt a newer template or apply a
-newer recipe, and what breaks meanwhile is anything that addressed a *container*
+newer blueprint, and what breaks meanwhile is anything that addressed a *container*
 by a fixed name:
 
 ```bash
@@ -200,7 +200,7 @@ once per machine rather than per project, so it has nothing to collide with, and
 Container names were the first of three things standing between two same-shape
 stacks and running side by side. The other two landed with the migrations below:
 host ports stopped being pinned, and Traefik label names started carrying the
-compose project. Two copies of the same recipe now `make dev` concurrently with no
+compose project. Two copies of the same blueprint now `make dev` concurrently with no
 hand edits.
 
 One thing is still yours to do, and it is the hostname. Both stacks run, but
@@ -291,9 +291,9 @@ entry by its bare service name. `api@docker` is now `myproj-api@docker`. The
 global `mx-router` container is unaffected: it configures Traefik by file rather
 than by label, and one machine has one router.
 
-## Recipes are upgraded separately
+## Blueprints are upgraded separately
 
 `mx upgrade` covers the project skeleton. Service-level scaffolding comes from
-recipes and has its own path: `mx recipes apply <name>` re-applies a recipe to
-the current project, and `mx recipes versions <name>` lists what is available.
-See [Recipes](/docs/framework/recipes/).
+blueprints and has its own path: `mx blueprints apply <name>` re-applies a blueprint to
+the current project, and `mx blueprints versions <name>` lists what is available.
+See [Blueprints](/docs/framework/blueprints/).

@@ -135,7 +135,7 @@ a failure anyone would enjoy debugging.
 
 :::caution[Breaking change: label names carry the compose project]
 Traefik keeps **one** router table, **one** service table and **one** middleware
-table per provider for the whole machine, and the recipes used to name their
+table per provider for the whole machine, and the blueprints used to name their
 entries after the compose service alone. Two mx projects that each scaffolded an
 `api` service therefore wrote the same key into that one table. When the labels
 differed in any way Traefik dropped the router outright (`ERR Router defined

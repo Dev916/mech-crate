@@ -147,8 +147,8 @@ impl InitCommand {
             style("mx new <project-name>").cyan()
         );
         println!(
-            "  {} - List available recipes",
-            style("mx recipes list").cyan()
+            "  {} - List available blueprints",
+            style("mx blueprints list").cyan()
         );
         println!("  {} - Check system health", style("mx doctor").cyan());
 

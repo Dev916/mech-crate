@@ -250,7 +250,7 @@ impl Recipe {
         let path = path.as_ref();
         let content = std::fs::read_to_string(path).map_err(|e| {
             Error::RecipeNotFound(format!(
-                "Failed to read recipe file {}: {}",
+                "Failed to read blueprint file {}: {}",
                 path.display(),
                 e
             ))
@@ -436,8 +436,8 @@ mod tests {
     fn test_parse_recipe() {
         let json = r#"{
             "name": "test",
-            "title": "Test Recipe",
-            "description": "A test recipe",
+            "title": "Test Blueprint",
+            "description": "A test blueprint",
             "options": {
                 "domain": {
                     "flag": "--domain",
@@ -455,7 +455,7 @@ mod tests {
 
         let recipe = Recipe::parse(json).unwrap();
         assert_eq!(recipe.name, "test");
-        assert_eq!(recipe.display_title(), "Test Recipe");
+        assert_eq!(recipe.display_title(), "Test Blueprint");
         assert_eq!(recipe.templates.len(), 1);
     }
 

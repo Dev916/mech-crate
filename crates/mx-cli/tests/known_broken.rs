@@ -84,7 +84,7 @@ fn template_project(root: &Path) -> PathBuf {
 /// same thing. When the advertised dependency-drift comparison lands, the two
 /// runs must differ.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "bd:mech-crate-9be recipes apply --fix is bound as _fix and ignored"]
+#[ignore = "bd:mech-crate-9be blueprints apply --fix is bound as _fix and ignored"]
 async fn kb_recipes_apply_fix_changes_behavior() {
     use wiremock::matchers::{method, path_regex};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -95,7 +95,7 @@ async fn kb_recipes_apply_fix_changes_behavior() {
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "id": "rec_1",
             "name": "demo",
-            "description": "demo recipe",
+            "description": "demo blueprint",
             "version": "1.0.0",
             "patterns": [{
                 "name": "Repository pattern",
@@ -131,11 +131,11 @@ async fn kb_recipes_apply_fix_changes_behavior() {
         cmd.current_dir(proj.path())
             .env("HOME", home.path())
             .env_remove("MECH_CRATE_ROOT")
-            .args(["recipes", "apply", "demo"]);
+            .args(["blueprints", "apply", "demo"]);
         if fix {
             cmd.arg("--fix");
         }
-        cmd.output().expect("setup: run mx recipes apply")
+        cmd.output().expect("setup: run mx blueprints apply")
     };
 
     let plain = tokio::task::block_in_place(|| apply(false));
@@ -143,12 +143,12 @@ async fn kb_recipes_apply_fix_changes_behavior() {
 
     assert!(
         plain.status.success(),
-        "setup: mx recipes apply must succeed against the stub API, got: {}",
+        "setup: mx blueprints apply must succeed against the stub API, got: {}",
         stderr_of(&plain)
     );
     assert!(
         fixed.status.success(),
-        "setup: mx recipes apply --fix must succeed against the stub API, got: {}",
+        "setup: mx blueprints apply --fix must succeed against the stub API, got: {}",
         stderr_of(&fixed)
     );
 
@@ -251,19 +251,19 @@ fn kb_recipes_info_shows_the_recipe_version() {
     let out = mx()
         .env("HOME", home.path())
         .env_remove("MECH_CRATE_ROOT")
-        .args(["recipes", "info", "nuxt"])
+        .args(["blueprints", "info", "nuxt"])
         .output()
-        .expect("setup: run mx recipes info");
+        .expect("setup: run mx blueprints info");
     assert!(
         out.status.success(),
-        "setup: mx recipes info nuxt must exit 0, got: {}",
+        "setup: mx blueprints info nuxt must exit 0, got: {}",
         stderr_of(&out)
     );
 
     let stdout = stdout_of(&out);
     assert!(
         stdout.contains(&version),
-        "mx recipes info must surface the recipe version ({version}), got:\n{stdout}"
+        "mx blueprints info must surface the blueprint version ({version}), got:\n{stdout}"
     );
 }
 

@@ -127,17 +127,17 @@ include:
 Two services that both need Postgres include the same `db.yml`. One database,
 declared once.
 
-Include only a file the recipe actually ships. Compose's long-form `include`
+Include only a file the blueprint actually ships. Compose's long-form `include`
 accepts `path`, `project_directory` and `env_file` and nothing else, so an
 `optional: true` key is silently ignored rather than honoured, and a missing
-sibling is a hard error instead of a skip. Every installed recipe's assembled dev
+sibling is a hard error instead of a skip. Every installed blueprint's assembled dev
 config has to pass `docker compose config` straight after `mx add`, which is the
 gate that now catches this class.
 
 ## Container names
 
 Services are named by you; containers are named by Compose. No compose file mx
-ships sets `container_name`, and a recipe may not either, so the name on disk is
+ships sets `container_name`, and a blueprint may not either, so the name on disk is
 always Compose's own `<COMPOSE_PROJECT_NAME>-<service>-<index>`. In a project
 directory called `myproj`, the database container is `myproj-db-1`.
 
@@ -234,9 +234,9 @@ So the effective precedence, highest first, is `environment:` →
 backing services alike: `db.yml` and `redis.yml` follow it too.
 
 This used to be true of some files and not others. The application services in
-four recipes, plus all four of laravel's compose fragments, listed `.env.secrets`
+four blueprints, plus all four of laravel's compose fragments, listed `.env.secrets`
 *first*, which inverted it for exactly the layer most likely to collide, and the
-zola recipe omitted `.env.secrets` altogether. They were corrected, and the rule
+zola blueprint omitted `.env.secrets` altogether. They were corrected, and the rule
 is now held by a conformance test over every compose file in `templates/` rather
 than by authoring habit: `every_env_file_list_follows_the_documented_precedence_order`
 and `every_env_file_list_carrying_shared_also_carries_secrets` in
@@ -245,7 +245,7 @@ shipped file and trust that the next one says the same thing.
 
 ### A worked example
 
-What `mx add api --recipe rust-api` lands in `docker/compose/api.yml` is a plain
+What `mx add api --blueprint rust-api` lands in `docker/compose/api.yml` is a plain
 instance of all of it:
 
 ```yaml

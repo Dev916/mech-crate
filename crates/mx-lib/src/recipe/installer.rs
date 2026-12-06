@@ -215,7 +215,7 @@ impl RecipeInstaller {
             if let (Some(rel), Some(path)) = (target_rel.as_deref(), target.as_deref()) {
                 if !is_inside_project(rel) {
                     return Err(Error::CommandFailed(format!(
-                        "force_init refuses to delete `{rel}`: a recipe's init_app.target_dir \
+                        "force_init refuses to delete `{rel}`: a blueprint's init_app.target_dir \
                          must be a relative path inside the project, and this one escapes it"
                     )));
                 }
@@ -953,7 +953,11 @@ mod tests {
         let project = temp.path().join("project");
         std::fs::create_dir_all(templates.join("recipes/demo")).unwrap();
         std::fs::create_dir_all(&project).unwrap();
-        std::fs::write(templates.join("recipes/demo/payload.txt"), "recipe wins\n").unwrap();
+        std::fs::write(
+            templates.join("recipes/demo/payload.txt"),
+            "blueprint wins\n",
+        )
+        .unwrap();
 
         // Recorded-invocation stub: the "scaffolder" writes down what it saw in
         // `apps/` before doing its job, then lays down a framework marker.
@@ -998,8 +1002,8 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(project.join("apps/svc/src/pages/health.txt")).unwrap(),
-            "recipe wins\n",
-            "recipe files must layer on top of the scaffolded app"
+            "blueprint wins\n",
+            "blueprint files must layer on top of the scaffolded app"
         );
     }
 
@@ -1235,7 +1239,7 @@ mod tests {
             Some(InitAppOutcome::SkippedExisting {
                 target_dir: "apps/svc".to_string()
             }),
-            "a recipe that declares no force_init option must not honor one"
+            "a blueprint that declares no force_init option must not honor one"
         );
         assert!(project.join("apps/svc/sentinel.txt").exists());
     }

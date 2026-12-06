@@ -1,4 +1,4 @@
-//! `mx recipes` command - Manage recipes
+//! `mx blueprints` command - Manage blueprints
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
@@ -13,7 +13,7 @@ use mx_lib::recipe::{Recipe, RecipeInstaller};
 use mx_lib::unyform::UnyformClient;
 use mx_lib::{is_initialized, templates_dir};
 
-/// Manage recipes
+/// Manage blueprints
 #[derive(Args, Debug)]
 pub struct RecipesCommand {
     #[command(subcommand)]
@@ -22,58 +22,58 @@ pub struct RecipesCommand {
 
 #[derive(Subcommand, Debug)]
 enum RecipesSubcommand {
-    /// List available recipes
+    /// List available blueprints
     List,
     /// Alias for list
     Ls,
-    /// Show recipe details
+    /// Show blueprint details
     Info {
-        /// Recipe name
+        /// Blueprint name
         name: String,
     },
-    /// Pull a recipe from Unyform
+    /// Pull a blueprint from Unyform
     Pull {
-        /// Recipe name (optionally with @version)
+        /// Blueprint name (optionally with @version)
         name: String,
     },
-    /// Apply a recipe to the current project
+    /// Apply a blueprint to the current project
     Apply {
-        /// Recipe name (optionally with @version)
+        /// Blueprint name (optionally with @version)
         name: String,
         /// Auto-fix dependency drift
         #[arg(long)]
         fix: bool,
     },
-    /// List available versions for a recipe
+    /// List available versions for a blueprint
     Versions {
-        /// Recipe name
+        /// Blueprint name
         name: String,
     },
-    /// Compare a service's files with what its recipe renders now
+    /// Compare a service's files with what its blueprint renders now
     Diff {
         /// Service name (as given to `mx add`)
         service: String,
-        /// Recipe to compare against, for a service with no lock entry
-        #[arg(long)]
+        /// Blueprint to compare against, for a service with no lock entry
+        #[arg(long = "blueprint", value_name = "BLUEPRINT", alias = "recipe")]
         recipe: Option<String>,
-        /// Recipe options as key=value (replaces the recorded ones)
+        /// Blueprint options as key=value (replaces the recorded ones)
         #[arg(long = "opt", value_name = "KEY=VALUE")]
         options: Vec<String>,
         /// List the files only, without the line-by-line differences
         #[arg(long)]
         stat: bool,
-        /// Exit 1 when the recipe has changes the project lacks
+        /// Exit 1 when the blueprint has changes the project lacks
         #[arg(long)]
         exit_code: bool,
     },
-    /// Bring a service's files up to its recipe, keeping local edits
+    /// Bring a service's files up to its blueprint, keeping local edits
     Update {
         /// Service name (as given to `mx add`)
         service: String,
-        /// Recipe to update from, for a service with no lock entry
-        #[arg(long)]
+        /// Blueprint to update from, for a service with no lock entry
+        #[arg(long = "blueprint", value_name = "BLUEPRINT", alias = "recipe")]
         recipe: Option<String>,
-        /// Recipe options as key=value (replaces the recorded ones)
+        /// Blueprint options as key=value (replaces the recorded ones)
         #[arg(long = "opt", value_name = "KEY=VALUE")]
         options: Vec<String>,
         /// Show what would change and write nothing
@@ -85,18 +85,18 @@ enum RecipesSubcommand {
         /// Apply only this file, whatever its state (repeatable; backed up if changed)
         #[arg(long, value_name = "PATH")]
         only: Vec<String>,
-        /// Apply without asking. Files the recipe dropped are kept
+        /// Apply without asking. Files the blueprint dropped are kept
         #[arg(long, short = 'y')]
         yes: bool,
     },
-    /// Manage cached recipes
+    /// Manage cached blueprints
     Cache {
         /// Action: list, clear
         action: Option<String>,
     },
 }
 
-/// A service's recipe, rendered now, compared with the project.
+/// A service's blueprint, rendered now, compared with the project.
 struct ServicePlan {
     project_root: PathBuf,
     recipe: Recipe,
@@ -158,11 +158,11 @@ impl RecipesCommand {
         let installer = RecipeInstaller::new(&templates_root)?;
         let recipes = installer.list_recipes()?;
 
-        println!("{}", style("Local Recipes").bold());
+        println!("{}", style("Local Blueprints").bold());
         println!("{}", style("─".repeat(40)).dim());
 
         if recipes.is_empty() {
-            println!("  No local recipes found");
+            println!("  No local blueprints found");
         } else {
             for recipe in &recipes {
                 println!(
@@ -178,13 +178,13 @@ impl RecipesCommand {
         let unyform = UnyformClient::new();
         if unyform.is_logged_in() {
             println!();
-            println!("{}", style("Organization Recipes").bold());
+            println!("{}", style("Organization Blueprints").bold());
             println!("{}", style("─".repeat(40)).dim());
 
             match unyform.list_recipes().await {
                 Ok(response) => {
                     if response.recipes.is_empty() {
-                        println!("  No organization recipes found");
+                        println!("  No organization blueprints found");
                     } else {
                         for recipe in &response.recipes {
                             println!(
@@ -256,7 +256,7 @@ impl RecipesCommand {
         Ok(())
     }
 
-    /// Render the service's recipe as it is now and compare it with the
+    /// Render the service's blueprint as it is now and compare it with the
     /// project. Shared by `diff` and `update`.
     fn plan_service(
         &self,
@@ -276,15 +276,15 @@ impl RecipesCommand {
 
         let recipe_name = match (recipe_flag, &previous) {
             (Some(name), Some(entry)) if name != entry.recipe => anyhow::bail!(
-                "`{service}` was added from the `{}` recipe ({}); it cannot be compared with `{name}`",
+                "`{service}` was added from the `{}` blueprint ({}); it cannot be compared with `{name}`",
                 entry.recipe,
                 lock::LOCK_PATH
             ),
             (Some(name), _) => name.to_string(),
             (None, Some(entry)) => entry.recipe.clone(),
             (None, None) => anyhow::bail!(
-                "`{service}` has no entry in {}: it was added before mx recorded recipes. \
-                 Name its recipe: mx recipes diff {service} --recipe <recipe>",
+                "`{service}` has no entry in {}: it was added before mx recorded blueprints. \
+                 Name its blueprint: mx blueprints diff {service} --blueprint <blueprint>",
                 lock::LOCK_PATH
             ),
         };
@@ -313,11 +313,11 @@ impl RecipesCommand {
                 .iter()
                 .any(|recipe| recipe.name == recipe_name)
         {
-            anyhow::bail!("there is no `{recipe_name}` recipe (see `mx recipes list`)");
+            anyhow::bail!("there is no `{recipe_name}` blueprint (see `mx blueprints list`)");
         }
         let recipe = installer
             .load_recipe(&recipe_name)
-            .map_err(|e| anyhow::anyhow!("cannot load the `{recipe_name}` recipe: {e}"))?;
+            .map_err(|e| anyhow::anyhow!("cannot load the `{recipe_name}` blueprint: {e}"))?;
         // An option given now has to be one the recipe declares: a typo
         // would otherwise render the defaults and look like "no change".
         // (Whatever the values hold, a rendered destination that leaves the
@@ -328,7 +328,7 @@ impl RecipesCommand {
             .find(|key| !recipe.options.contains_key(*key))
         {
             anyhow::bail!(
-                "the `{recipe_name}` recipe has no option `{unknown}` (see `mx recipes info {recipe_name}`)"
+                "the `{recipe_name}` blueprint has no option `{unknown}` (see `mx blueprints info {recipe_name}`)"
             );
         }
         let rendered = lock::render_to_scratch(&mut installer, &recipe, service, &options)?;
@@ -351,7 +351,7 @@ impl RecipesCommand {
     fn print_plan_header(&self, service: &str, plan: &ServicePlan) {
         let recipe_version = plan.recipe.version.as_deref().unwrap_or("unversioned");
         println!(
-            "{} {} against recipe {} ({}, mx {})",
+            "{} {} against blueprint {} ({}, mx {})",
             style("Service").bold(),
             style(service).green(),
             style(&plan.recipe.name).green(),
@@ -367,7 +367,7 @@ impl RecipesCommand {
                 entry.rendered_at
             ),
             None => println!(
-                "  no lock entry: files can only be compared with the recipe, \
+                "  no lock entry: files can only be compared with the blueprint, \
                  not attributed to a side"
             ),
         }
@@ -419,7 +419,7 @@ impl RecipesCommand {
             println!();
         }
         println!(
-            "{} files: {} in sync, {} where the recipe differs, {} changed only in this project",
+            "{} files: {} in sync, {} where the blueprint differs, {} changed only in this project",
             plan.statuses.len(),
             in_sync,
             drift.len(),
@@ -449,12 +449,12 @@ impl RecipesCommand {
             println!();
             if drift.iter().any(|s| s.state.is_safe_to_apply()) {
                 println!(
-                    "Run `mx recipes update {service}` to apply the changes that do not touch local edits."
+                    "Run `mx blueprints update {service}` to apply the changes that do not touch local edits."
                 );
             } else {
                 println!(
                     "Every difference touches a file this project changed (or has no recorded base). \
-                     Apply one with `mx recipes update {service} --only <path>`, or all with `--force`; \
+                     Apply one with `mx blueprints update {service} --only <path>`, or all with `--force`; \
                      each overwritten file is backed up to <file>.bak."
                 );
             }
@@ -505,7 +505,7 @@ impl RecipesCommand {
             use std::io::IsTerminal;
             if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
                 anyhow::bail!(
-                    "`mx recipes update` asks before it writes, and this is not a terminal. \
+                    "`mx blueprints update` asks before it writes, and this is not a terminal. \
                      Pass --yes to apply (see the plan first with --dry-run)."
                 );
             }
@@ -513,7 +513,7 @@ impl RecipesCommand {
                 for status in &dropped {
                     let delete = dialoguer::Confirm::new()
                         .with_prompt(format!(
-                            "The recipe no longer has {}. Delete it from this project?",
+                            "The blueprint no longer has {}. Delete it from this project?",
                             status.path
                         ))
                         .default(false)
@@ -581,14 +581,14 @@ impl RecipesCommand {
             .collect();
         if applied.skipped.len() > kept.len() {
             println!(
-                "Skipped files have local changes. Review them with `mx recipes diff {service}`, \
+                "Skipped files have local changes. Review them with `mx blueprints diff {service}`, \
                  then apply one with `--only <path>` or all with `--force` (each is backed up to <file>.bak)."
             );
         }
         if !kept.is_empty() {
             println!(
-                "The recipe no longer has {} file(s) this project still holds; they were kept. \
-                 Delete one with `mx recipes update {service} --only <path>`.",
+                "The blueprint no longer has {} file(s) this project still holds; they were kept. \
+                 Delete one with `mx blueprints update {service} --only <path>`.",
                 kept.len()
             );
         }
@@ -607,7 +607,7 @@ impl RecipesCommand {
         }
 
         println!(
-            "{} Pulling recipe: {}{}",
+            "{} Pulling blueprint: {}{}",
             style("→").cyan().bold(),
             style(name).green(),
             version.map(|v| format!("@{}", v)).unwrap_or_default()
@@ -618,7 +618,7 @@ impl RecipesCommand {
         let cache_path = unyform.cache_recipe(&org, &recipe)?;
 
         println!(
-            "{} Recipe cached: {}",
+            "{} Blueprint cached: {}",
             style("✓").green().bold(),
             cache_path.display()
         );
@@ -638,7 +638,7 @@ impl RecipesCommand {
         }
 
         println!(
-            "{} Applying recipe: {}{}",
+            "{} Applying blueprint: {}{}",
             style("→").cyan().bold(),
             style(name).green(),
             version.map(|v| format!("@{}", v)).unwrap_or_default()
@@ -652,7 +652,7 @@ impl RecipesCommand {
 
         let rules_file = rules_dir.join(format!("{}-patterns.md", name));
         let mut rules_content = format!("# {} Coding Patterns\n\n", recipe.name);
-        rules_content.push_str("Generated from organizational recipe.\n\n");
+        rules_content.push_str("Generated from organizational blueprint.\n\n");
 
         for pattern in &recipe.patterns {
             if let Some(obj) = pattern.as_object() {
@@ -723,18 +723,18 @@ impl RecipesCommand {
         match action {
             "clear" => {
                 unyform.clear_cache()?;
-                println!("{} Recipe cache cleared", style("✓").green().bold());
+                println!("{} Blueprint cache cleared", style("✓").green().bold());
             }
             _ => {
                 let cached = unyform.list_cached_recipes()?;
 
-                println!("{}", style("Cached Recipes").bold());
+                println!("{}", style("Cached Blueprints").bold());
                 println!("{}", style("─".repeat(40)).dim());
 
                 if cached.is_empty() {
-                    println!("  No cached recipes");
+                    println!("  No cached blueprints");
                     println!();
-                    println!("  Pull recipes with: mx recipes pull <name>");
+                    println!("  Pull blueprints with: mx blueprints pull <name>");
                 } else {
                     for (org, name, versions) in &cached {
                         println!(

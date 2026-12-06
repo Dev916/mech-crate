@@ -22,7 +22,7 @@ const SUBCOMMANDS: &[&str] = &[
     "init",
     "new",
     "add",
-    "recipes",
+    "blueprints",
     "dev",
     "up",
     "down",
@@ -54,8 +54,8 @@ const NESTED_SUBCOMMANDS: &[&[&str]] = &[
     &["rag", "ingest"],
     &["rag", "status"],
     &["rag", "gaps"],
-    &["recipes", "list"],
-    &["recipes", "info"],
+    &["blueprints", "list"],
+    &["blueprints", "info"],
     &["cf", "vars"],
     &["cf", "check-credentials"],
     &["cf", "setup"],
@@ -241,13 +241,13 @@ fn recipes_list_lists_the_bundled_recipes() {
     let out = mx()
         .env("HOME", home.path())
         .env_remove("MECH_CRATE_ROOT")
-        .args(["recipes", "list"])
+        .args(["blueprints", "list"])
         .output()
-        .expect("run mx recipes list");
+        .expect("run mx blueprints list");
 
     assert!(
         out.status.success(),
-        "mx recipes list failed: {}",
+        "mx blueprints list failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
     let stdout = String::from_utf8(out.stdout).expect("utf-8 output");
@@ -257,7 +257,7 @@ fn recipes_list_lists_the_bundled_recipes() {
         .count();
     assert!(
         listed >= 7,
-        "expected at least 7 local recipes, saw {}:\n{}",
+        "expected at least 7 local blueprints, saw {}:\n{}",
         listed,
         stdout
     );

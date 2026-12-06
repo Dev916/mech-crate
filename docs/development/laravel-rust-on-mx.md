@@ -5,7 +5,7 @@ languages: [rust, typescript]
 complexity: intermediate
 use_cases:
   - deciding whether a new service should be Laravel for Rust, Laravel PHP, rust-api or rust-leptos
-  - scaffolding a Laravel for Rust app into an mx project with `mx add --recipe laravel-rust`
+  - scaffolding a Laravel for Rust app into an mx project with `mx add --blueprint laravel-rust`
   - running Laravel for Rust in Docker (dev rebuild loop, Vite HMR behind a reverse proxy, production image)
   - deploying a Laravel for Rust binary (what ships beside it, migrations, queue worker, trusted hosts and proxies)
   - finding the version-matched framework documentation instead of guessing APIs from Laravel PHP
@@ -103,7 +103,7 @@ Cargo features of the framework crate (0.2.0): default `inertia` and
 ## 3. The mx recipe
 
 ```bash
-mx add web --recipe laravel-rust
+mx add web --blueprint laravel-rust
 make dev s=web
 ```
 
@@ -131,7 +131,7 @@ Options: `--domain` (default `<svc>.localhost`), `--opt rust=<tag>` (default
 Four features are off by default and chosen at install time:
 
 ```bash
-mx add web --recipe laravel-rust --with scheduler,ssr,reverb,storage
+mx add web --blueprint laravel-rust --with scheduler,ssr,reverb,storage
 ```
 
 `--with a,b` is shorthand for `--opt a=true --opt b=true`. On a terminal
@@ -277,7 +277,7 @@ Run on macOS (Apple Silicon, OrbStack) against a scratch project created with
 
 | Check | Result |
 |---|---|
-| `mx add web --recipe laravel-rust` | scaffolded the app and installed 13 files |
+| `mx add web --blueprint laravel-rust` | scaffolded the app and installed 13 files |
 | `make dev s=web`, time to `/up` = 200 through the router | 50 s (framework crates already in the registry cache) |
 | `http://web.localhost/` in a browser | rendered, 0 console errors |
 | `public/hot` | `http://vite.web.localhost:80` |

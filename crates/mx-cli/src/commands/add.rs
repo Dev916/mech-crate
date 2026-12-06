@@ -18,8 +18,14 @@ pub struct AddCommand {
     /// Service name
     name: String,
 
-    /// Recipe to use
-    #[arg(short, long)]
+    /// Blueprint to use
+    #[arg(
+        short = 'b',
+        long = "blueprint",
+        value_name = "BLUEPRINT",
+        short_alias = 'r',
+        alias = "recipe"
+    )]
     recipe: Option<String>,
 
     /// Custom domain
@@ -30,12 +36,12 @@ pub struct AddCommand {
     #[arg(long = "opt", value_name = "KEY=VALUE")]
     options: Vec<String>,
 
-    /// Switch on optional recipe features, e.g. `--with scheduler,ssr`
+    /// Switch on optional blueprint features, e.g. `--with scheduler,ssr`
     /// (shorthand for `--opt <feature>=true`)
     #[arg(long = "with", value_name = "FEATURE", value_delimiter = ',')]
     with: Vec<String>,
 
-    /// Never ask about recipe options; take the defaults for anything not
+    /// Never ask about blueprint options; take the defaults for anything not
     /// passed with --opt or --with
     #[arg(long)]
     no_prompt: bool,
@@ -95,7 +101,7 @@ impl AddCommand {
                     .collect::<Vec<_>>();
                 known.sort();
                 anyhow::bail!(
-                    "recipe `{}` has no option `{}` to switch on with --with (it offers: {})",
+                    "blueprint `{}` has no option `{}` to switch on with --with (it offers: {})",
                     recipe.name,
                     feature,
                     if known.is_empty() {
@@ -191,13 +197,13 @@ impl AddCommand {
         println!();
         match locked {
             Ok(entry) => println!(
-                "Recorded in {} ({} files). Commit it: `mx recipes diff {}` uses it.",
+                "Recorded in {} ({} files). Commit it: `mx blueprints diff {}` uses it.",
                 style(mx_lib::recipe::lock::LOCK_PATH).dim(),
                 entry.files.len(),
                 self.name
             ),
             Err(e) => println!(
-                "{} could not record the recipe in {}: {}",
+                "{} could not record the blueprint in {}: {}",
                 style("!").yellow().bold(),
                 mx_lib::recipe::lock::LOCK_PATH,
                 e
@@ -247,7 +253,7 @@ impl AddCommand {
         let recipes = installer.list_recipes()?;
 
         if recipes.is_empty() {
-            anyhow::bail!("No recipes found");
+            anyhow::bail!("No blueprints found");
         }
 
         let items: Vec<String> = recipes
@@ -256,7 +262,7 @@ impl AddCommand {
             .collect();
 
         let selection = Select::new()
-            .with_prompt("Select a recipe")
+            .with_prompt("Select a blueprint")
             .items(&items)
             .default(0)
             .interact()?;
