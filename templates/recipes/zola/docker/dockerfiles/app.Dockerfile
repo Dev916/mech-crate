@@ -61,7 +61,12 @@ RUN apt-get update && \
 
 # Create non-root user
 RUN groupadd --system zola && useradd --system --gid zola zola
-RUN chown -R zola:zola /site
+# /site/public must exist here, owned by zola. The dev compose file mounts an
+# anonymous volume on it (to keep generated output off the host), and Docker
+# gives a new volume the ownership of the image directory it covers. Without
+# the directory the volume is root-owned and `zola serve` dies with
+# "Permission denied" writing its first file (bd:mech-crate-sey).
+RUN mkdir -p /site/public && chown -R zola:zola /site
 
 USER zola
 
