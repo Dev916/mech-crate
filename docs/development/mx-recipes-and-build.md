@@ -55,7 +55,7 @@ Companion to `mx-app-playbook.md`. That doc covers *using* mx; this one covers t
 
 ## 3. Unyform blueprint distribution (the built mechanism)
 
-**Auth.** `mx login --api-key <k>` → `GET /v1/auth/me`, credentials stored at `~/.mech-crate/config/unyform/credentials.json` (0600) [crates/mx-lib/src/unyform/mod.rs:119-157, 241-270]. Default base `https://api.unyform.ai`. Browser OAuth is not implemented in the CLI [crates/mx-cli/src/commands/unyform.rs:73-107].
+**Auth.** `mx unyform login --api-key <k>` → `POST /v1/auth/login` (the key is exchanged for a session; `GET /v1/auth/me` only accepts a session token and was the wrong endpoint until mx 0.1.12), credentials stored at `~/.mech-crate/config/unyform/credentials.json` (0600) [crates/mx-lib/src/unyform/mod.rs:119-157, 241-270]. Default base `https://api.unyform.ai`. Browser OAuth is not implemented in the CLI [crates/mx-cli/src/commands/unyform.rs:73-107].
 
 **Commands and endpoints** [mx-lib/unyform/mod.rs:296-452; recipes.rs:178-338]:
 
@@ -81,7 +81,7 @@ Companion to `mx-app-playbook.md`. That doc covers *using* mx; this one covers t
 - `mx upgrade` refreshes *tooling* (make/, scripts/, Makefile — prompt-to-update with `.bak` backups) and treats docker config as add-if-missing; anything under `recipes/` is categorized **Skip** — recipe-generated services are never touched [crates/mx-lib/src/upgrade/mod.rs:66-102]. (And upgrade is currently broken anyway — see `mx-app-playbook.md` §4.)
 - Re-running `mx add` overwrites template-managed files **unconditionally** — an "update" that also clobbers local edits, with no diff, no merge, no prompt [installer.rs:252-299].
 - Unyform `apply` rewrites its rules file wholesale each run; fine for that file, irrelevant for scaffolded code.
-- **No project records which recipe or version generated its services.** No lockfile, no marker; `InstallResult` is printed and discarded [installer.rs:401-409]. Upstream changes therefore cannot even be *detected* from a consumer project.
+- ~~No project records which recipe or version generated its services.~~ Fixed (bd:mech-crate-p6j, mx 0.1.12): `mx add` and `mx new --with` write `docker/.config/recipe-lock.json` (recipe, recipe version, mx version, the options given, and a SHA-256 of every rendered file as the base). `mx recipes diff <svc>` re-renders the recipe into a scratch directory (`RecipeInstaller::render`: templates plus `post_install` create/rename/chmod, no scaffolder, no commands) and classifies each file three-way against the base; `mx recipes update <svc>` asks first (`--yes` for scripts), applies the files the project has not changed, skips conflicts, keeps a file the recipe dropped unless it is named, and takes single files with `--only` or everything with `--force` (backups as `<file>.bak`). A service with no lock entry is compared two-way after naming its recipe with `--recipe` [crates/mx-lib/src/recipe/lock.rs; crates/mx-cli/src/commands/recipes.rs].
 
 ### Synthesis (inferred)
 
@@ -91,7 +91,7 @@ The standard approach until mx grows native support — treat recipes as **scaff
 2. **Updating a service against a newer recipe** = regenerate-and-diff, never overwrite-in-place: run `mx add <svc> --recipe=<r>` in a **scratch project**, then diff the rendered output against the real project's files and port changes deliberately. Hand-edited compose/dockerfiles are the norm, so a blind re-add is a destructive operation — the scratch-render diff is the safe substitute for the missing update command.
 3. **Divergence is expected and fine** for app source (`apps/`); keep the *contract surfaces* (compose labels/networks, env layering, dockerfile stage names) recipe-conformant so tooling and the router keep working.
 4. **Unyform blueprints**: pull pinned (`name@version`), commit the applied `.cursor/rules` file, and re-apply deliberately after reviewing `mx recipes versions <name>` — the `latest` symlink is last-pulled, so never trust it as "newest".
-5. **The native fix** (proposed as an mx feature, filed as an issue): `mx add` writes the lock entry itself, and an `mx recipe diff <svc>` renders the current recipe to a temp dir and shows the three-way delta. That single pair would turn recipes into a real managed dependency.
+5. **The native fix** shipped in mx 0.1.12 (see above): steps 1 and 2 are now `mx add` writing the lock and `mx recipes diff` / `mx recipes update`. Use those instead of the scratch-project procedure; steps 3 and 4 still apply.
 
 ## 5. The build pipeline — three paths, three version semantics
 
@@ -119,7 +119,7 @@ The standard approach until mx grows native support — treat recipes as **scaff
 
 Filed or worth filing as mx issues; treat these as "known, don't rediscover":
 1. Local recipe `version` is dead metadata; no changelog/version discipline for scaffolding recipes.
-2. No consumer provenance (no lockfile) → no update detection or propagation for recipe-generated code (§4 standard approach compensates).
+2. ~~No consumer provenance (no lockfile).~~ Fixed (bd:mech-crate-p6j): recipe lock plus `mx recipes diff` / `update`.
 3. `mx recipes apply --fix` dead flag; advertised dependency/infrastructure comparison unimplemented.
 4. ~~Unyform org id-vs-slug mismatch between CLI and MCP clients.~~ Fixed (bd:mech-crate-rnj): both send the slug.
 5. `mx upgrade` broken (`templates/project/` missing — also flagged in mx-app-playbook).

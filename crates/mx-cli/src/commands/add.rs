@@ -127,6 +127,17 @@ impl AddCommand {
         // Install the recipe
         let result = installer.install(&recipe, &project_root, &self.name, &option_values)?;
 
+        // Record what was rendered, so `mx recipes diff` can later tell a
+        // recipe change from a local edit. The service is installed either
+        // way; a lock that cannot be written is a warning, not a failure.
+        let locked = mx_lib::recipe::lock::record_install(
+            &mut installer,
+            &recipe,
+            &project_root,
+            &self.name,
+            &option_values,
+        );
+
         // Print results
         println!();
         match &result.init_app {
@@ -175,6 +186,22 @@ impl AddCommand {
             if result.files_created.len() > 10 {
                 println!("  ... and {} more", result.files_created.len() - 10);
             }
+        }
+
+        println!();
+        match locked {
+            Ok(entry) => println!(
+                "Recorded in {} ({} files). Commit it: `mx recipes diff {}` uses it.",
+                style(mx_lib::recipe::lock::LOCK_PATH).dim(),
+                entry.files.len(),
+                self.name
+            ),
+            Err(e) => println!(
+                "{} could not record the recipe in {}: {}",
+                style("!").yellow().bold(),
+                mx_lib::recipe::lock::LOCK_PATH,
+                e
+            ),
         }
 
         if !result.next_steps.is_empty() {

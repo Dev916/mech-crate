@@ -3,6 +3,7 @@
 //! Handles parsing, installation, and caching of MechCrate recipes.
 
 mod installer;
+pub mod lock;
 mod parser;
 pub mod validate;
 

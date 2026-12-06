@@ -142,6 +142,43 @@ impl RecipeInstaller {
         Ok(result)
     }
 
+    /// Render the files a recipe manages into `out_root`, and nothing else.
+    ///
+    /// This is the deterministic part of [`Self::install`]: the template
+    /// mappings, then the `post_install` steps that only create, rename or
+    /// chmod files. It runs no scaffolder and no command, generates no secret
+    /// and never touches `.gitignore`, so it is safe to point at a scratch
+    /// directory to see what the recipe would produce today. The recipe lock
+    /// and `mx recipes diff` are built on it.
+    ///
+    /// Returns the rendered files, relative to `out_root`, with `/`
+    /// separators, sorted.
+    pub fn render(
+        &mut self,
+        recipe: &Recipe,
+        out_root: &Path,
+        service_name: &str,
+        option_values: &HashMap<String, String>,
+    ) -> Result<Vec<String>> {
+        std::fs::create_dir_all(out_root)?;
+        let placeholders = recipe.build_placeholders(service_name, option_values);
+        let mut scratch = InstallResult::default();
+
+        let recipe_dir = self.recipe_dir(&recipe.name);
+        for mapping in &recipe.templates {
+            self.process_template(&recipe_dir, out_root, mapping, &placeholders, &mut scratch)?;
+        }
+
+        if let Some(post_install) = &recipe.post_install {
+            self.run_post_install_files(post_install, out_root, &placeholders)?;
+        }
+
+        let mut files = Vec::new();
+        collect_files(out_root, out_root, &mut files)?;
+        files.sort();
+        Ok(files)
+    }
+
     /// Substitute the recipe's placeholders in `template`.
     ///
     /// This is deliberately *not* a template rendering pass. Recipe payloads
@@ -291,6 +328,13 @@ impl RecipeInstaller {
 
         let from_path = self.resolve_template_source(recipe_dir, &mapping.from)?;
         let to_template = self.interpolate(&mapping.to, placeholders)?;
+        // A destination is built from the service name and option values. It
+        // must stay inside the root being written to, whatever those hold.
+        if !super::lock::is_contained_path(&to_template) {
+            return Err(Error::InvalidRecipe(format!(
+                "template destination `{to_template}` is not a path inside the project"
+            )));
+        }
         let to_path = project_root.join(&to_template);
 
         if from_path.is_dir() {
@@ -439,6 +483,19 @@ impl RecipeInstaller {
         project_root: &Path,
         placeholders: &HashMap<String, String>,
     ) -> Result<()> {
+        self.run_post_install_files(post_install, project_root, placeholders)?;
+        self.run_post_install_effects(post_install, project_root, placeholders)
+    }
+
+    /// The `post_install` steps whose whole effect is on the recipe's own
+    /// files: `create_files`, `rename` and `chmod`. Deterministic, so
+    /// [`Self::render`] runs them too.
+    fn run_post_install_files(
+        &mut self,
+        post_install: &PostInstall,
+        project_root: &Path,
+        placeholders: &HashMap<String, String>,
+    ) -> Result<()> {
         // Create files
         for create_file in &post_install.create_files {
             let path = project_root.join(self.interpolate(&create_file.path, placeholders)?);
@@ -485,6 +542,18 @@ impl RecipeInstaller {
             }
         }
 
+        Ok(())
+    }
+
+    /// The rest of `post_install`: `.gitkeep` files, commands, secret keys and
+    /// `.gitignore` entries. These reach outside the recipe's own files or
+    /// run arbitrary commands, so only a real install performs them.
+    fn run_post_install_effects(
+        &mut self,
+        post_install: &PostInstall,
+        project_root: &Path,
+        placeholders: &HashMap<String, String>,
+    ) -> Result<()> {
         // Create .gitkeep in empty directories
         for dir_template in &post_install.gitkeep {
             let dir = project_root.join(self.interpolate(dir_template, placeholders)?);
@@ -560,6 +629,28 @@ impl RecipeInstaller {
 
         Ok(())
     }
+}
+
+/// Every regular file under `dir`, as a `/`-separated path relative to `root`.
+fn collect_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
+            collect_files(root, &path, out)?;
+        } else if file_type.is_file() {
+            let relative = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            out.push(relative);
+        }
+    }
+    Ok(())
 }
 
 /// Recipe option name for the `skip_if_exists` escape hatch.

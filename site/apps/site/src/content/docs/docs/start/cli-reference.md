@@ -34,6 +34,8 @@ Options:
 | `mx add <NAME>` | Add a service. `--recipe <RECIPE>`, `--domain <DOMAIN>`, `--opt <KEY=VALUE>`, `--with <FEATURE,...>` (switch on a recipe's optional features), `--no-prompt` (never ask about recipe options) |
 | `mx recipes list` \| `ls` | List available recipes |
 | `mx recipes info <NAME>` | Recipe description, features, options, services |
+| `mx recipes diff <SERVICE>` | Compare a service's files with what its recipe renders now (`--recipe`, `--opt`, `--stat`, `--exit-code`) |
+| `mx recipes update <SERVICE>` | Apply recipe changes that do not touch local edits; asks first (`--dry-run`, `--only <PATH>`, `--force`, `--yes`) |
 | `mx recipes apply <NAME>` | Apply a recipe to the current project |
 | `mx recipes versions <NAME>` | List available versions for a recipe |
 | `mx recipes pull <NAME>` | Pull a recipe from Unyform |
