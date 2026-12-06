@@ -1379,6 +1379,60 @@ fn zola_dockerfile_fetches_a_zola_build_that_exists_and_runs_on_both_arches() {
     );
 }
 
+/// The dev compose file mounts an anonymous volume on `/site/public` so the
+/// generated output stays off the host. Docker gives a new volume the
+/// ownership of the image directory it covers, and a root-owned one when the
+/// image has no such directory. The dev image runs as the unprivileged `zola`
+/// user, so without `/site/public` in the image `zola serve` crash-looped on
+/// "Permission denied" (bd:mech-crate-sey). Every anonymous volume the dev
+/// override declares must exist in the development stage before `USER`.
+#[test]
+fn zola_dev_image_owns_the_directories_its_anonymous_volumes_cover() {
+    let (project, _) = install_into_tempdir("zola", "blog", &HashMap::new());
+    let dockerfile = std::fs::read_to_string(project.path().join("docker/dockerfiles/blog/app"))
+        .expect("setup: zola installs docker/dockerfiles/blog/app");
+    let dev_compose = std::fs::read_to_string(project.path().join("docker/compose/blog.dev.yml"))
+        .expect("setup: zola installs docker/compose/blog.dev.yml");
+
+    // Anonymous volumes are the `- /abs/path` entries with no `source:` part.
+    let anonymous: Vec<&str> = dev_compose
+        .lines()
+        .map(str::trim)
+        .filter_map(|l| l.strip_prefix("- "))
+        .filter(|v| v.starts_with('/') && !v.contains(':'))
+        .collect();
+    assert!(
+        anonymous.contains(&"/site/public"),
+        "setup: the dev override no longer mounts /site/public anonymously:\n{dev_compose}"
+    );
+
+    let dev_stage = dockerfile
+        .split("AS development")
+        .nth(1)
+        .and_then(|rest| rest.split("\nFROM ").next())
+        .expect("setup: the zola Dockerfile has a development stage");
+    let before_user = dev_stage
+        .split("\nUSER ")
+        .next()
+        .expect("split always yields a first part");
+    assert!(
+        dev_stage.contains("\nUSER zola"),
+        "setup: the development stage no longer drops to the zola user"
+    );
+    for path in anonymous {
+        assert!(
+            before_user.contains(&format!("mkdir -p {path}")),
+            "zola: the development stage must create {path} (and chown it) before USER, \
+             or its anonymous volume is root-owned and `zola serve` cannot write there"
+        );
+    }
+    let mkdir_at = before_user.find("mkdir -p /site/public").unwrap();
+    assert!(
+        before_user[mkdir_at..].contains("chown -R zola:zola /site"),
+        "zola: /site/public must be handed to the zola user after it is created"
+    );
+}
+
 /// The site payload itself must be one `zola build` accepts: a `taxonomies`
 /// key written after `[slugify]` lands inside that table (zola rejects the
 /// duplicate key), a selector list that runs into `@media` is a Sass syntax
