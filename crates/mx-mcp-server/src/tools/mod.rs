@@ -195,10 +195,10 @@ Example workflow:
 
             ToolDefinition {
                 tool: Tool {
-                    name: "mx_recipes_list".to_string(),
-                    description: r#"List all available MechCrate recipes.
+                    name: "mx_blueprints_list".to_string(),
+                    description: r#"List all available MechCrate blueprints.
 
-Recipes are pre-packaged stack components that include:
+Blueprints are pre-packaged stack components that include:
 - Application source code template
 - Docker configuration (multi-stage Dockerfile)
 - System files (supervisor, nginx/haproxy configs)
@@ -206,17 +206,17 @@ Recipes are pre-packaged stack components that include:
 - Environment templates
 - Traefik routing labels
 
-Available recipes typically include:
+Available blueprints typically include:
 - laravel: PHP Laravel with Nginx, PHP-FPM, queues
 - laravel-rust: Laravel for Rust (Axum, Inertia + React) scaffolded by `laravel new --rust`
-- nuxt: Nuxt app scaffolded by nuxi init (recipe adds infra + health endpoint)
+- nuxt: Nuxt app scaffolded by nuxi init (blueprint adds infra + health endpoint)
 - astro: Astro static sites with Vue components
 - rust-api: Rust Axum API with hexagonal architecture
 - rust-leptos: Rust Leptos full-stack SSR
 - rust-worker: Cloudflare Worker in Rust
 - zola: Static site generator
 
-Use mx_recipe_info for detailed information about a specific recipe."#.to_string(),
+Use mx_blueprint_info for detailed information about a specific blueprint."#.to_string(),
                     input_schema: ToolInputSchema {
                         schema_type: "object".to_string(),
                         properties: None,
@@ -228,23 +228,23 @@ Use mx_recipe_info for detailed information about a specific recipe."#.to_string
 
             ToolDefinition {
                 tool: Tool {
-                    name: "mx_recipe_info".to_string(),
-                    description: r#"Get detailed information about a specific recipe.
+                    name: "mx_blueprint_info".to_string(),
+                    description: r#"Get detailed information about a specific blueprint.
 
 Returns:
-- Recipe description and features
+- Blueprint description and features
 - Available options (domain, port, etc.)
-- Services created by the recipe
+- Services created by the blueprint
 - Usage examples"#.to_string(),
                     input_schema: ToolInputSchema {
                         schema_type: "object".to_string(),
                         properties: Some(json!({
-                            "recipe": {
+                            "blueprint": {
                                 "type": "string",
-                                "description": "Recipe name (e.g., laravel, nuxt, rust-api)"
+                                "description": "Blueprint name (e.g., laravel, nuxt, rust-api)"
                             }
                         })),
-                        required: Some(vec!["recipe".to_string()]),
+                        required: Some(vec!["blueprint".to_string()]),
                     },
                 },
                 handler: ToolHandler::MxRecipeInfo,
@@ -456,7 +456,7 @@ This creates:
 - System files in docker/system/<name>/
 - Environment config in docker/.config/
 
-When using a recipe (recommended), all configuration is pre-populated with best practices including:
+When using a blueprint (recommended), all configuration is pre-populated with best practices including:
 - Multi-stage Dockerfile with dev/prod targets
 - Supervisor configuration for process management
 - Nginx or HAProxy for internal reverse proxy
@@ -470,9 +470,9 @@ IMPORTANT: Must be run from within a MechCrate project."#.to_string(),
                                 "type": "string",
                                 "description": "Service name (used for directory names, compose service names, etc.)"
                             },
-                            "recipe": {
+                            "blueprint": {
                                 "type": "string",
-                                "description": "Recipe to use: laravel, laravel-rust, nuxt, rust-api, rust-leptos, astro, zola, etc."
+                                "description": "Blueprint to use: laravel, laravel-rust, nuxt, rust-api, rust-leptos, astro, zola, etc."
                             },
                             "domain": {
                                 "type": "string",
@@ -1228,7 +1228,7 @@ Use this to discover what documents are available before compiling with mx_docs_
             ToolDefinition {
                 tool: Tool {
                     name: "unyform_login".to_string(),
-                    description: r#"Authenticate with Unyform.ai for organizational recipes.
+                    description: r#"Authenticate with Unyform.ai for organizational blueprints.
 
 Login methods:
 - API key (for CI/automation): Provide api_key parameter
@@ -1286,10 +1286,10 @@ Returns:
 
             ToolDefinition {
                 tool: Tool {
-                    name: "unyform_recipes_list".to_string(),
-                    description: r#"List organizational recipes from Unyform.
+                    name: "unyform_blueprints_list".to_string(),
+                    description: r#"List organizational blueprints from Unyform.
 
-Requires authentication. Returns recipes from the user's default organization."#.to_string(),
+Requires authentication. Returns blueprints from the user's default organization."#.to_string(),
                     input_schema: ToolInputSchema {
                         schema_type: "object".to_string(),
                         properties: None,
@@ -1301,17 +1301,17 @@ Requires authentication. Returns recipes from the user's default organization."#
 
             ToolDefinition {
                 tool: Tool {
-                    name: "unyform_recipes_pull".to_string(),
-                    description: r#"Pull an organizational recipe from Unyform to local cache.
+                    name: "unyform_blueprints_pull".to_string(),
+                    description: r#"Pull an organizational blueprint from Unyform to local cache.
 
-Downloads the recipe JSON to ~/.mech-crate/recipes/<org>/<name>/<version>/
-Use unyform_recipes_apply to apply the cached recipe to a project."#.to_string(),
+Downloads the blueprint JSON to ~/.mech-crate/recipes/<org>/<name>/<version>/
+Use unyform_blueprints_apply to apply the cached blueprint to a project."#.to_string(),
                     input_schema: ToolInputSchema {
                         schema_type: "object".to_string(),
                         properties: Some(json!({
                             "name": {
                                 "type": "string",
-                                "description": "Recipe name"
+                                "description": "Blueprint name"
                             },
                             "version": {
                                 "type": "string",
@@ -1326,11 +1326,11 @@ Use unyform_recipes_apply to apply the cached recipe to a project."#.to_string()
 
             ToolDefinition {
                 tool: Tool {
-                    name: "unyform_recipes_apply".to_string(),
-                    description: r#"Apply an organizational recipe to the current project.
+                    name: "unyform_blueprints_apply".to_string(),
+                    description: r#"Apply an organizational blueprint to the current project.
 
 This will:
-1. Pull the recipe if not cached
+1. Pull the blueprint if not cached
 2. Create coding rules in .cursor/rules/
 3. Compare dependencies and warn of drift
 4. Suggest infrastructure configurations
@@ -1341,7 +1341,7 @@ Use --fix flag to auto-update dependencies."#.to_string(),
                         properties: Some(json!({
                             "name": {
                                 "type": "string",
-                                "description": "Recipe name"
+                                "description": "Blueprint name"
                             },
                             "version": {
                                 "type": "string",
@@ -1349,7 +1349,7 @@ Use --fix flag to auto-update dependencies."#.to_string(),
                             },
                             "project_path": {
                                 "type": "string",
-                                "description": "Path to the project to apply recipe to"
+                                "description": "Path to the project to apply blueprint to"
                             },
                             "fix": {
                                 "type": "boolean",
@@ -1364,14 +1364,14 @@ Use --fix flag to auto-update dependencies."#.to_string(),
 
             ToolDefinition {
                 tool: Tool {
-                    name: "unyform_recipes_versions".to_string(),
-                    description: "List available versions for an organizational recipe.".to_string(),
+                    name: "unyform_blueprints_versions".to_string(),
+                    description: "List available versions for an organizational blueprint.".to_string(),
                     input_schema: ToolInputSchema {
                         schema_type: "object".to_string(),
                         properties: Some(json!({
                             "name": {
                                 "type": "string",
-                                "description": "Recipe name"
+                                "description": "Blueprint name"
                             }
                         })),
                         required: Some(vec!["name".to_string()]),
@@ -1382,12 +1382,12 @@ Use --fix flag to auto-update dependencies."#.to_string(),
 
             ToolDefinition {
                 tool: Tool {
-                    name: "unyform_recipes_cache".to_string(),
-                    description: r#"Manage locally cached organizational recipes.
+                    name: "unyform_blueprints_cache".to_string(),
+                    description: r#"Manage locally cached organizational blueprints.
 
 Actions:
-- list (default): Show all cached recipes
-- clear: Remove all cached recipes"#.to_string(),
+- list (default): Show all cached blueprints
+- clear: Remove all cached blueprints"#.to_string(),
                     input_schema: ToolInputSchema {
                         schema_type: "object".to_string(),
                         properties: Some(json!({
@@ -1418,6 +1418,7 @@ Actions:
         project_detector: &ProjectDetector,
         corpus: Option<&CorpusStore>,
     ) -> McpResult<ToolCallResult> {
+        let name = current_tool_name(name);
         let tool_def = self
             .tools
             .iter()
@@ -1457,8 +1458,8 @@ Actions:
             }
 
             ToolHandler::MxRecipeInfo => {
-                let recipe = args.get("recipe").and_then(|v| v.as_str()).ok_or_else(|| {
-                    McpError::InvalidArguments("'recipe' is required".to_string())
+                let recipe = blueprint_arg(&args).ok_or_else(|| {
+                    McpError::InvalidArguments("'blueprint' is required".to_string())
                 })?;
                 let output = mx.recipe_info(recipe).await?;
                 Ok(ToolCallResult::text(output.format()))
@@ -1541,7 +1542,7 @@ Actions:
                     .ok_or_else(|| {
                         McpError::InvalidArguments("'project_path' is required".to_string())
                     })?;
-                let recipe = args.get("recipe").and_then(|v| v.as_str());
+                let recipe = blueprint_arg(&args);
                 let domain = args.get("domain").and_then(|v| v.as_str());
 
                 let output = mx
@@ -2288,8 +2289,8 @@ Actions:
                     Ok(resp) => {
                         if resp.recipes.is_empty() {
                             Ok(ToolCallResult::text(
-                                "No recipes found.\n\n\
-                                 Recipes are generated from your connected repositories.\n\
+                                "No blueprints found.\n\n\
+                                 Blueprints are generated from your connected repositories.\n\
                                  Connect a repo and run analysis from the Unyform dashboard.",
                             ))
                         } else {
@@ -2307,14 +2308,14 @@ Actions:
                                 .collect::<Vec<_>>()
                                 .join("\n");
                             Ok(ToolCallResult::text(format!(
-                                "Organization Recipes\n\
+                                "Organization Blueprints\n\
                                  ────────────────────────────────────\n{}",
                                 recipes
                             )))
                         }
                     }
                     Err(e) => Ok(ToolCallResult::text(format!(
-                        "Failed to list recipes: {}",
+                        "Failed to list blueprints: {}",
                         e
                     ))),
                 }
@@ -2341,18 +2342,18 @@ Actions:
                             .unwrap_or_else(|_| "unknown".to_string());
                         match unyform.cache_recipe(&org, &recipe) {
                             Ok(path) => Ok(ToolCallResult::text(format!(
-                                "Recipe cached: {:?}\n\n\
-                                 Run unyform_recipes_apply to apply to a project.",
+                                "Blueprint cached: {:?}\n\n\
+                                 Run unyform_blueprints_apply to apply to a project.",
                                 path
                             ))),
                             Err(e) => Ok(ToolCallResult::text(format!(
-                                "Failed to cache recipe: {}",
+                                "Failed to cache blueprint: {}",
                                 e
                             ))),
                         }
                     }
                     Err(e) => Ok(ToolCallResult::text(format!(
-                        "Failed to pull recipe: {}",
+                        "Failed to pull blueprint: {}",
                         e
                     ))),
                 }
@@ -2378,7 +2379,7 @@ Actions:
                     Ok(r) => r,
                     Err(e) => {
                         return Ok(ToolCallResult::text(format!(
-                            "Failed to get recipe: {}\n\n\
+                            "Failed to get blueprint: {}\n\n\
                              Make sure you're logged in: unyform_login",
                             e
                         )));
@@ -2400,7 +2401,7 @@ Actions:
                 let rules_file = rules_dir.join(format!("{}-patterns.md", org_slug));
 
                 let mut rules_content = format!("# {} Coding Patterns\n\n", recipe.name);
-                rules_content.push_str("Generated from organizational recipe.\n\n");
+                rules_content.push_str("Generated from organizational blueprint.\n\n");
 
                 for pattern in &recipe.patterns {
                     if let Some(obj) = pattern.as_object() {
@@ -2431,12 +2432,12 @@ Actions:
                 }
 
                 let result = format!(
-                    "Applying recipe: {} v{}\n\
+                    "Applying blueprint: {} v{}\n\
                      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n\
                      ✓ Created {:?} ({} coding rules)\n\n\
-                     Dependencies: Check your Cargo.toml/package.json against recipe\n\
-                     Infrastructure: Review recipe infrastructure config\n\n\
-                     Recipe applied!",
+                     Dependencies: Check your Cargo.toml/package.json against blueprint\n\
+                     Infrastructure: Review blueprint infrastructure config\n\n\
+                     Blueprint applied!",
                     recipe.name,
                     recipe.version,
                     rules_file,
@@ -2496,7 +2497,7 @@ Actions:
 
                 match action {
                     "clear" => match unyform.clear_cache() {
-                        Ok(_) => Ok(ToolCallResult::text("Recipe cache cleared")),
+                        Ok(_) => Ok(ToolCallResult::text("Blueprint cache cleared")),
                         Err(e) => Ok(ToolCallResult::text(format!(
                             "Failed to clear cache: {}",
                             e
@@ -2506,8 +2507,8 @@ Actions:
                         Ok(recipes) => {
                             if recipes.is_empty() {
                                 Ok(ToolCallResult::text(
-                                    "No cached recipes.\n\n\
-                                         Pull recipes with unyform_recipes_pull",
+                                    "No cached blueprints.\n\n\
+                                         Pull blueprints with unyform_blueprints_pull",
                                 ))
                             } else {
                                 let list = recipes
@@ -2518,7 +2519,7 @@ Actions:
                                     .collect::<Vec<_>>()
                                     .join("\n");
                                 Ok(ToolCallResult::text(format!(
-                                    "Cached Recipes\n\
+                                    "Cached Blueprints\n\
                                          ────────────────────────────────────\n{}",
                                     list
                                 )))
@@ -2530,6 +2531,29 @@ Actions:
             }
         }
     }
+}
+
+/// The current name of a tool. Blueprints were called recipes until mx
+/// 0.1.13; a client that still calls a tool by its old name gets the same
+/// tool. Only the current names are listed.
+fn current_tool_name(name: &str) -> &str {
+    match name {
+        "mx_recipes_list" => "mx_blueprints_list",
+        "mx_recipe_info" => "mx_blueprint_info",
+        "unyform_recipes_list" => "unyform_blueprints_list",
+        "unyform_recipes_pull" => "unyform_blueprints_pull",
+        "unyform_recipes_apply" => "unyform_blueprints_apply",
+        "unyform_recipes_versions" => "unyform_blueprints_versions",
+        "unyform_recipes_cache" => "unyform_blueprints_cache",
+        other => other,
+    }
+}
+
+/// The `blueprint` argument, or `recipe`, its name before the rename.
+fn blueprint_arg(args: &Value) -> Option<&str> {
+    args.get("blueprint")
+        .or_else(|| args.get("recipe"))
+        .and_then(|v| v.as_str())
 }
 
 impl Default for ToolRegistry {
@@ -2715,8 +2739,41 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mx_recipe_info_without_recipe_is_invalid_arguments() {
+    async fn mx_blueprint_info_without_a_blueprint_is_invalid_arguments() {
+        assert_invalid_arguments("mx_blueprint_info", json!({})).await;
+    }
+
+    /// Blueprints were recipes until 0.1.13. The old tool names still reach
+    /// the same tools, but only the new ones are listed.
+    #[tokio::test]
+    async fn the_old_recipe_tool_names_still_work_and_are_not_listed() {
+        // Reaching the handler is the point: with no argument it is the
+        // handler that objects, not the lookup.
         assert_invalid_arguments("mx_recipe_info", json!({})).await;
+        let listed: Vec<String> = reg().list_all().into_iter().map(|t| t.name).collect();
+        assert!(
+            listed.iter().any(|n| n == "mx_blueprint_info"),
+            "{listed:?}"
+        );
+        assert!(!listed.iter().any(|n| n.contains("recipe")), "{listed:?}");
+        for old in [
+            "mx_recipes_list",
+            "unyform_recipes_list",
+            "unyform_recipes_pull",
+            "unyform_recipes_apply",
+            "unyform_recipes_versions",
+            "unyform_recipes_cache",
+        ] {
+            let current = current_tool_name(old);
+            assert!(listed.iter().any(|n| n == current), "{old} -> {current}");
+        }
+    }
+
+    #[test]
+    fn the_blueprint_argument_also_answers_to_recipe() {
+        assert_eq!(blueprint_arg(&json!({"blueprint": "zola"})), Some("zola"));
+        assert_eq!(blueprint_arg(&json!({"recipe": "zola"})), Some("zola"));
+        assert_eq!(blueprint_arg(&json!({})), None);
     }
 
     #[tokio::test]

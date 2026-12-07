@@ -140,7 +140,7 @@ impl NewCommand {
                     &options,
                 ) {
                     println!(
-                        "{} could not record the recipe in {}: {}",
+                        "{} could not record the blueprint in {}: {}",
                         style("!").yellow().bold(),
                         mx_lib::recipe::lock::LOCK_PATH,
                         e
@@ -161,7 +161,7 @@ impl NewCommand {
         println!("  cd {}", self.name);
         println!("  make doctor                         # Check dependencies");
         if self.services.is_empty() {
-            println!("  mx add <service> --recipe=<recipe>  # Add a service");
+            println!("  mx add <service> --blueprint=<blueprint>  # Add a service");
         }
         println!("  make dev                            # Start development");
 
@@ -318,8 +318,8 @@ A MechCrate project.
 # Check dependencies
 make doctor
 
-# Add a service (pick a recipe, or use the default template)
-mx add api --recipe=nuxt
+# Add a service (pick a blueprint, or use the default template)
+mx add api --blueprint=nuxt
 
 # Start development
 make dev
@@ -357,7 +357,7 @@ make down
     │   ├── .env.secrets.template  # Secrets template (gitignored secrets created on init)
     │   └── .env.<svc>             # Per-service config (created by mx add)
     ├── compose/          # Compose files
-    │   └── <service>.yml / <service>.dev.yml  # Created by mx add / recipes
+    │   └── <service>.yml / <service>.dev.yml  # Created by mx add / blueprints
     ├── system/           # System-level files (configs, etc.)
     │   └── <service>/    # Maps to container /
     │       ├── etc/      # Config files

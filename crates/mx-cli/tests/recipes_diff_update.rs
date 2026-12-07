@@ -47,11 +47,11 @@ impl Sandbox {
             &["new", "shop", "--no-prompt"],
         );
         assert!(out.status.success(), "mx new: {}", text(&out));
-        let out = sandbox.mx(&["add", "api", "--recipe", "rust-api", "--no-prompt"]);
+        let out = sandbox.mx(&["add", "api", "--blueprint", "rust-api", "--no-prompt"]);
         assert!(out.status.success(), "mx add: {}", text(&out));
         assert!(
             text(&out).contains(LOCK),
-            "mx add must say where it recorded the recipe: {}",
+            "mx add must say where it recorded the blueprint: {}",
             text(&out)
         );
         sandbox
@@ -102,10 +102,10 @@ fn a_freshly_added_service_is_recorded_and_in_sync() {
         .as_str()
         .is_some_and(|h| h.len() == 64));
 
-    let out = sandbox.mx(&["recipes", "diff", "api", "--exit-code"]);
+    let out = sandbox.mx(&["blueprints", "diff", "api", "--exit-code"]);
     assert!(out.status.success(), "{}", text(&out));
     assert!(
-        text(&out).contains("0 where the recipe differs"),
+        text(&out).contains("0 where the blueprint differs"),
         "{}",
         text(&out)
     );
@@ -120,7 +120,7 @@ fn update_brings_in_a_recipe_change_and_keeps_a_local_edit() {
 
     // Stand in for "the recipe changed since this service was added": the
     // project's file is an older render, and the lock's base agrees with it.
-    let older = format!("{shipped_dockerfile}# line from an older recipe\n");
+    let older = format!("{shipped_dockerfile}# line from an older blueprint\n");
     sandbox.write(DOCKERFILE, &older);
     let mut lock: serde_json::Value = serde_json::from_str(&sandbox.read(LOCK)).unwrap();
     let older_hash = mx_lib::recipe::lock::hash_file(&sandbox.project.join(DOCKERFILE)).unwrap();
@@ -130,25 +130,25 @@ fn update_brings_in_a_recipe_change_and_keeps_a_local_edit() {
     let edited_compose = format!("{}# local tweak\n", sandbox.read(COMPOSE));
     sandbox.write(COMPOSE, &edited_compose);
 
-    let out = sandbox.mx(&["recipes", "diff", "api", "--exit-code"]);
+    let out = sandbox.mx(&["blueprints", "diff", "api", "--exit-code"]);
     let shown = text(&out);
     assert_eq!(out.status.code(), Some(1), "drift must exit 1: {shown}");
     assert!(
-        shown.contains("recipe changed") && shown.contains(DOCKERFILE),
+        shown.contains("blueprint changed") && shown.contains(DOCKERFILE),
         "{shown}"
     );
     assert!(
         shown.contains("edited locally") && shown.contains(COMPOSE),
         "{shown}"
     );
-    assert!(shown.contains("-# line from an older recipe"), "{shown}");
+    assert!(shown.contains("-# line from an older blueprint"), "{shown}");
 
-    let out = sandbox.mx(&["recipes", "update", "api", "--dry-run"]);
+    let out = sandbox.mx(&["blueprints", "update", "api", "--dry-run"]);
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(sandbox.read(DOCKERFILE), older, "a dry run writes nothing");
 
     // Not a terminal and no --yes: there is nobody to ask, so nothing is written.
-    let out = sandbox.mx(&["recipes", "update", "api"]);
+    let out = sandbox.mx(&["blueprints", "update", "api"]);
     let shown = text(&out);
     assert!(!out.status.success(), "{shown}");
     assert!(shown.contains("--yes"), "{shown}");
@@ -158,7 +158,7 @@ fn update_brings_in_a_recipe_change_and_keeps_a_local_edit() {
         "a refused update writes nothing"
     );
 
-    let out = sandbox.mx(&["recipes", "update", "api", "--yes"]);
+    let out = sandbox.mx(&["blueprints", "update", "api", "--yes"]);
     let shown = text(&out);
     assert!(out.status.success(), "{shown}");
     assert!(
@@ -168,7 +168,7 @@ fn update_brings_in_a_recipe_change_and_keeps_a_local_edit() {
     assert_eq!(sandbox.read(DOCKERFILE), shipped_dockerfile);
     assert_eq!(sandbox.read(COMPOSE), edited_compose);
 
-    let out = sandbox.mx(&["recipes", "diff", "api", "--exit-code", "--stat"]);
+    let out = sandbox.mx(&["blueprints", "diff", "api", "--exit-code", "--stat"]);
     assert!(out.status.success(), "{}", text(&out));
 }
 
@@ -181,16 +181,30 @@ fn a_service_with_no_lock_entry_needs_its_recipe_named() {
     let shipped = sandbox.read(DOCKERFILE);
     sandbox.write(DOCKERFILE, "FROM scratch\n");
 
-    let out = sandbox.mx(&["recipes", "diff", "api"]);
+    let out = sandbox.mx(&["blueprints", "diff", "api"]);
     assert!(!out.status.success());
-    assert!(text(&out).contains("--recipe"), "{}", text(&out));
+    assert!(text(&out).contains("--blueprint"), "{}", text(&out));
 
-    let out = sandbox.mx(&["recipes", "diff", "api", "--recipe", "rust-api", "--stat"]);
+    let out = sandbox.mx(&[
+        "blueprints",
+        "diff",
+        "api",
+        "--blueprint",
+        "rust-api",
+        "--stat",
+    ]);
     assert!(out.status.success(), "{}", text(&out));
     assert!(text(&out).contains("differs"), "{}", text(&out));
 
     let out = sandbox.mx(&[
-        "recipes", "update", "api", "--recipe", "rust-api", "--only", DOCKERFILE, "--yes",
+        "blueprints",
+        "update",
+        "api",
+        "--blueprint",
+        "rust-api",
+        "--only",
+        DOCKERFILE,
+        "--yes",
     ]);
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(sandbox.read(DOCKERFILE), shipped);
@@ -198,9 +212,35 @@ fn a_service_with_no_lock_entry_needs_its_recipe_named() {
 
     // Now recorded: the recipe no longer has to be named, and naming a
     // different one is refused.
-    let out = sandbox.mx(&["recipes", "diff", "api", "--stat", "--exit-code"]);
+    let out = sandbox.mx(&["blueprints", "diff", "api", "--stat", "--exit-code"]);
     assert!(out.status.success(), "{}", text(&out));
-    let out = sandbox.mx(&["recipes", "diff", "api", "--recipe", "zola"]);
+    let out = sandbox.mx(&["blueprints", "diff", "api", "--blueprint", "zola"]);
     assert!(!out.status.success());
     assert!(text(&out).contains("rust-api"), "{}", text(&out));
+}
+
+/// Blueprints were called recipes until 0.1.13. Scripts and habits written
+/// for the old names keep working: `mx recipes` and `--recipe` are accepted
+/// wherever `mx blueprints` and `--blueprint` are, but help shows only the
+/// new names.
+#[test]
+fn the_old_recipe_names_still_work_and_help_shows_only_the_new_ones() {
+    let sandbox = Sandbox::with_api_service();
+
+    let new = sandbox.mx(&["blueprints", "diff", "api", "--stat"]);
+    let old = sandbox.mx(&["recipes", "diff", "api", "--stat"]);
+    assert!(old.status.success(), "{}", text(&old));
+    assert_eq!(text(&old), text(&new));
+
+    let out = sandbox.mx(&["add", "web", "--recipe", "rust-api", "--no-prompt"]);
+    assert!(out.status.success(), "mx add --recipe: {}", text(&out));
+    let out = sandbox.mx(&["recipes", "diff", "web", "--recipe", "rust-api", "--stat"]);
+    assert!(out.status.success(), "{}", text(&out));
+
+    let help = text(&sandbox.mx(&["--help"]));
+    assert!(help.contains("blueprints"), "{help}");
+    assert!(!help.contains("recipes"), "{help}");
+    let help = text(&sandbox.mx(&["add", "--help"]));
+    assert!(help.contains("--blueprint"), "{help}");
+    assert!(!help.contains("--recipe"), "{help}");
 }

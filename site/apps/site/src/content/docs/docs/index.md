@@ -6,7 +6,7 @@ description: MechCrate documentation covering install and first project, the mx 
 The MechCrate docs are organised into five sections, mirrored by the sidebar:
 
 - **Start**: install, first project, the folder contract, CLI reference.
-- **Framework**: router, recipes, compose &amp; env conventions, infra credentials, upgrade, testing, Cloudflare deploy, remote blueprints.
+- **Framework**: router, blueprints, compose &amp; env conventions, infra credentials, upgrade, testing, Cloudflare deploy, remote blueprints.
 - **AI Layer**: MCP server and tool families, the techniques corpus / RAG setup, the research pipeline, agent execution rules.
 - **Techniques Corpus**: the published `docs/development/` corpus that ships inside mx's agent retrieval layer.
 - **Project**: research log, research backlog, the known-broken lane, license.

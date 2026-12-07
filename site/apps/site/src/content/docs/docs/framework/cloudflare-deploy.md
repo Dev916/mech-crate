@@ -101,7 +101,7 @@ before you debug a credential problem:
 
 mechcrate.dev is built from `site/` in the mech-crate repository, a nested mx
 project with the Astro app at `site/apps/site/`. The intended deploy is the
-astro recipe's Cloudflare path: a GitHub Actions workflow that runs `astro build`
+astro blueprint's Cloudflare path: a GitHub Actions workflow that runs `astro build`
 on pushes to `main` touching `site/**` or `docs/**` and publishes the static
 bundle with wrangler, plus a preview deploy on pull requests. The site job is
 independent of the Rust gates. It never blocks `ci.yml` and is never blocked by
@@ -114,7 +114,7 @@ wrangler directly rather than through the `cf-*` targets.
 :::tip[This site is an mx app]
 The page you are reading is not built by a bespoke docs pipeline. `site/` is an
 ordinary mx project (the same folder contract, the same compose layering, the
-same router) scaffolded from the `astro` recipe. You can clone the repository
+same router) scaffolded from the `astro` blueprint. You can clone the repository
 and run it exactly like any other mx service:
 
 ```bash
@@ -134,7 +134,7 @@ project you have running.
 Two things about the dev container are specific to this site, and both are
 commented where they live:
 
-- **No database or cache.** The astro recipe's compose `include`s `db.yml` and
+- **No database or cache.** The astro blueprint's compose `include`s `db.yml` and
   `redis.yml`; a static documentation build needs neither, so
   `docker/compose/site.yml` drops them.
 - **The corpus lives outside the app.** The techniques corpus is read from the

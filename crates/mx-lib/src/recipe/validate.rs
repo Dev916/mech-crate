@@ -428,7 +428,7 @@ mod tests {
         json!({
             "name": "demo",
             "title": "Demo",
-            "description": "A demo recipe",
+            "description": "A demo blueprint",
             "version": "1.0",
             "features": ["one"],
             "services": [{ "name": "<name>", "description": "app" }],

@@ -6,7 +6,7 @@ sidebar:
 ---
 
 `mx` is a Rust CLI that gives every project you work on the same shape. It
-scaffolds a project skeleton and per-service definitions from **recipes**, runs a
+scaffolds a project skeleton and per-service definitions from **blueprints**, runs a
 single workstation-wide Traefik **router** so services answer on hostnames
 instead of ports, and exposes the whole thing to AI agents through an MCP server
 and a retrievable techniques corpus. Nothing in it is a hosted service: the CLI,
@@ -28,5 +28,5 @@ owns the parts that make it real (`Makefile`, `make/`, `scripts/`,
 | [CLI reference](/docs/start/cli-reference/) | Every `mx` verb and every `make` verb, from the shipped `--help` |
 
 Once the basics are in place, [Framework](/docs/framework/) covers the router,
-recipes, compose and env conventions, upgrade, testing and deploy; the
+blueprints, compose and env conventions, upgrade, testing and deploy; the
 [AI Layer](/docs/ai/) covers the MCP server and the techniques corpus.

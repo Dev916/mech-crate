@@ -103,7 +103,7 @@
     "force_init": {
       "flag": "--force-init",
       "default": "false",
-      "description": "Re-run init_cmd by deleting apps/{{SERVICE_NAME}} first (DANGEROUS). Set with `mx add <name> --recipe laravel-rust --opt force_init=true`"
+      "description": "Re-run init_cmd by deleting apps/{{SERVICE_NAME}} first (DANGEROUS). Set with `mx add <name> --blueprint laravel-rust --opt force_init=true`"
     }
   },
   "placeholders": {
@@ -239,17 +239,17 @@
   ],
   "notes": [
     "Laravel for Rust is in beta (laravel-rust 0.x): releases before 1.0 may break APIs and configuration",
-    "`laravel new --rust` owns the app: Cargo.toml, package.json, vite.config.ts, src/ and resources/ are the scaffolder's, not this recipe's",
-    "This recipe installs infra (compose, Dockerfile, env) plus two app files: vite.config.mx.ts (dev-container Vite overrides) and MECHCRATE.md (this stack's notes)",
+    "`laravel new --rust` owns the app: Cargo.toml, package.json, vite.config.ts, src/ and resources/ are the scaffolder's, not this blueprint's",
+    "This blueprint installs infra (compose, Dockerfile, env) plus two app files: vite.config.mx.ts (dev-container Vite overrides) and MECHCRATE.md (this stack's notes)",
     "The scaffolder needs the Laravel CLI and Node 22/24 on the host: curl -fsSL https://laravel.com/install.sh | sh",
     "`laravel new` also compiles the app on the host, which needs Rust 1.99+. If that step fails after the app was downloaded, the install carries on: the dev container has its own toolchain. Only running the app outside Docker needs host Rust 1.99+",
     "APP_KEY for the containers is generated for you: the install adds the key to docker/.config/.env.secrets and `make init` (run by make dev / up / prod) fills it",
-    "Optional features are chosen at `mx add`: `--with scheduler,ssr,reverb,storage`, `--opt <feature>=true`, or the prompts on a terminal (`--no-prompt` takes the defaults). To add one later, re-run `mx add <name> --recipe laravel-rust --with <feature>`: the app is kept and the infra files are rewritten",
-    "`make prod s=<name>` builds the production image and starts every service the recipe defines; plain `make up` reuses whatever image is already tagged",
+    "Optional features are chosen at `mx add`: `--with scheduler,ssr,reverb,storage`, `--opt <feature>=true`, or the prompts on a terminal (`--no-prompt` takes the defaults). To add one later, re-run `mx add <name> --blueprint laravel-rust --with <feature>`: the app is kept and the infra files are rewritten",
+    "`make prod s=<name>` builds the production image and starts every service the blueprint defines; plain `make up` reuses whatever image is already tagged",
     "Vite's dev server is routed at http://vite.{{DOMAIN}} by the mx router; nothing is published on a host port",
     "Migrations are forward-only and never run at app start on their own: the dev entrypoint and the production entrypoint run `migrate --force` first (set RUN_MIGRATIONS=false to opt out in production)",
     "Behind a TLS-terminating proxy, add `middleware.trust_proxies([...])` in src/app.rs so generated URLs use https://",
-    "Re-scaffold an app from scratch with `mx add <name> --recipe laravel-rust --opt force_init=true` (deletes apps/<name> first)"
+    "Re-scaffold an app from scratch with `mx add <name> --blueprint laravel-rust --opt force_init=true` (deletes apps/<name> first)"
   ],
   "post_install": {
     "secrets": [

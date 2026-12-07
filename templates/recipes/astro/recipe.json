@@ -33,7 +33,7 @@
     "force_init": {
       "flag": "--force-init",
       "default": "false",
-      "description": "Re-run init_cmd by deleting apps/{{SERVICE_NAME}} first (DANGEROUS). Set with `mx add <name> --recipe astro --opt force_init=true`"
+      "description": "Re-run init_cmd by deleting apps/{{SERVICE_NAME}} first (DANGEROUS). Set with `mx add <name> --blueprint astro --opt force_init=true`"
     }
   },
 
@@ -84,12 +84,12 @@
   ],
 
   "notes": [
-    "`create-astro` owns the app: package.json, tsconfig.json, astro.config.mjs and the starter pages are the scaffolder's, not this recipe's (bd:mech-crate-874)",
-    "This recipe installs infra (compose, Dockerfiles, env) plus one app file: a dependency-free src/pages/api/health.ts",
+    "`create-astro` owns the app: package.json, tsconfig.json, astro.config.mjs and the starter pages are the scaffolder's, not this blueprint's (bd:mech-crate-874)",
+    "This blueprint installs infra (compose, Dockerfiles, env) plus one app file: a dependency-free src/pages/api/health.ts",
     "Output mode is the app's call. The default scaffold has no adapter, so `astro build` emits a static dist/ and the production stage serves it with the scaffold's own `preview` script; run `astro add node` in the app and the same stage execs dist/server/entry.mjs instead (bd:mech-crate-47j)",
     "API routes under src/pages/api/; add `export const prerender = false` only once an adapter is configured",
     "Environment variables: PUBLIC_ prefix for client-side access",
     "Server-only vars (DATABASE_URL, SESSION_SECRET) are not exposed to client",
-    "Re-scaffold an app from scratch with `mx add <name> --recipe astro --opt force_init=true` (deletes apps/<name> first)"
+    "Re-scaffold an app from scratch with `mx add <name> --blueprint astro --opt force_init=true` (deletes apps/<name> first)"
   ]
 }

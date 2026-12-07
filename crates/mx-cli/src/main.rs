@@ -48,7 +48,8 @@ enum Commands {
     /// Add a service to the project
     Add(AddCommand),
 
-    /// Manage recipes
+    /// Manage blueprints
+    #[command(name = "blueprints", alias = "recipes")]
     Recipes(RecipesCommand),
 
     /// Start development environment

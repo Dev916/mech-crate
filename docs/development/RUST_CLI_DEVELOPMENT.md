@@ -138,7 +138,7 @@ crates/mx-cli/
         ├── init.rs         # mx init
         ├── new.rs          # mx new
         ├── add.rs          # mx add
-        ├── recipes.rs      # mx recipes
+        ├── recipes.rs      # mx blueprints
         ├── dev.rs          # mx dev/up/down/logs/etc
         ├── build.rs        # mx build
         ├── router.rs       # mx router
@@ -241,7 +241,7 @@ let result = match cli.command {
 
 ### 3. Add Subcommands (Optional)
 
-For commands with subcommands like `mx recipes list`:
+For commands with subcommands like `mx blueprints list`:
 
 ```rust
 use clap::{Args, Subcommand};
@@ -646,7 +646,7 @@ MECH_CRATE_ROOT=$(pwd) ./target/release/mx init
 ### 3. Use Anywhere
 ```bash
 # After init, mx works from any directory
-./target/release/mx recipes list
+./target/release/mx blueprints list
 ./target/release/mx doctor
 ./target/release/mx new my-project
 ```
@@ -682,7 +682,7 @@ RUST_LOG=debug mx doctor
 RUST_LOG=mx_lib=trace mx new my-project
 
 # Specific modules
-RUST_LOG=mx_lib::recipe=debug mx add api --recipe rust-api
+RUST_LOG=mx_lib::recipe=debug mx add api --blueprint rust-api
 ```
 
 ### Using the Verbose Flag

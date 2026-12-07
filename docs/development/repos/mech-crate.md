@@ -127,7 +127,7 @@ up` once per machine, then `mx new` → `mx add` → `make dev` → a working UR
 
 ### MCP tools — `mx-mcp` (47 registered tools, stdio JSON-RPC, protocol `2024-11-05`)
 All defined in `crates/mx-mcp-server/src/tools/mod.rs`; transport in `crates/mx-mcp-server/src/mcp/{transport,protocol,server}.rs`.
-- **Scaffold (7)** — `mx_new`, `mx_add_service`, `mx_recipes_list`, `mx_recipe_info`, `mx_upgrade`, `mx_build`, `mx_help`
+- **Scaffold (7)** — `mx_new`, `mx_add_service`, `mx_blueprints_list`, `mx_blueprint_info`, `mx_upgrade`, `mx_build`, `mx_help`
 - **Operate (14)** — `mx_router_{install,up,down,status,inspect}`, `mx_infra_{setup,list,link}`, `make_{dev,up,down,logs,restart,shell,ps,help,key}`, `mx_doctor`
 - **Understand (4)** — `project_analyze`, `project_list`, `project_detect`, `service_info`
 - **Retrieve (8)** — `rag_context`, `rag_search`, `rag_search_category`, `rag_find_implementation`, `rag_get_guidance`, `rag_compare_approaches`, `rag_find_related`, `rag_health`
@@ -176,7 +176,7 @@ The pre-Rust implementation of the entire CLI, still tracked and still shipped i
 - `mx router install --force` — printed in the "use `--force` to reinstall" hint but not a flag (`crates/mx-cli/src/commands/router.rs`)
 - `mx router inspect` is an alias of `status`; SIGHUP `reload` survives only in `bin/lib/router.sh`
 - `recipe.json` `templates[].condition` is parsed and never evaluated (`crates/mx-lib/src/recipe/installer.rs`)
-- `mx recipes apply --fix` accepts and discards the flag; remote "apply" writes cursor rules from `recipe.patterns` and scaffolds nothing (`bd:mech-crate-9be`)
+- `mx blueprints apply --fix` accepts and discards the flag; remote "apply" writes cursor rules from `recipe.patterns` and scaffolds nothing (`bd:mech-crate-9be`)
 - Linux release builds, the Homebrew tap-bump job, and a draft→publish release step are TODOs at the bottom of `.github/workflows/release.yml`
 - `mx-ingest` — a third binary referenced by the release workflow, `scripts/install.sh`, `scripts/package.sh`, `Makefile` and `self_update.rs`, but dropped from the workspace (commit `f9b1e15`); no `[[bin]]` target defines it
 
@@ -343,7 +343,7 @@ step in CI would keep the corpus from drifting from the repo that defines it.
 | Known-broken lane | `make test-known-broken` — expected all red (`tests/KNOWN_BROKEN.md`) |
 | Coverage | `make coverage` (floor in `.coverage-floor`; `BUMP=1` raises it) |
 | Lint | `make lint` (clippy `-D warnings`) · `make fmt-check` |
-| First project | `mx router install && mx router up`, then `mx new <p>` → `mx add api --recipe rust-api --domain api.localhost` → `make dev` |
+| First project | `mx router install && mx router up`, then `mx new <p>` → `mx add api --blueprint rust-api --domain api.localhost` → `make dev` |
 | Service URL | Traefik `Host()` label from `docker/compose/<svc>.yml` — never a localhost port |
 | Corpus ingest | `mx rag ingest` (add `--dry-run` for a no-DB parse/chunk check; must report 0 warnings) |
 | Corpus status | `mx rag status` · `mx rag gaps --days 30 --min-count 2` · MCP `rag_health` |

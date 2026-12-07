@@ -312,9 +312,9 @@ impl McpServer {
     fn handle_resources_list(&self, request: &JsonRpcRequest) -> JsonRpcResponse {
         let resources = vec![
             Resource {
-                uri: "mx://docs/recipes".to_string(),
-                name: "Available Recipes".to_string(),
-                description: Some("List of all available MechCrate recipes".to_string()),
+                uri: "mx://docs/blueprints".to_string(),
+                name: "Available Blueprints".to_string(),
+                description: Some("List of all available MechCrate blueprints".to_string()),
                 mime_type: Some("text/plain".to_string()),
             },
             Resource {
@@ -345,7 +345,8 @@ impl McpServer {
             .unwrap_or("");
 
         let content = match uri {
-            "mx://docs/recipes" => self.get_recipes_docs(),
+            // `mx://docs/recipes` is the name it had before blueprints.
+            "mx://docs/blueprints" | "mx://docs/recipes" => self.get_recipes_docs(),
             "mx://docs/commands" => self.get_commands_docs(),
             "mx://docs/project-structure" => self.get_structure_docs(),
             _ => format!("Unknown resource: {}", uri),
@@ -363,14 +364,14 @@ impl McpServer {
     }
 
     fn get_recipes_docs(&self) -> String {
-        r#"# MechCrate Recipes
+        r#"# MechCrate Blueprints
 
-Recipes are pre-packaged stack components that include all configuration,
+Blueprints are pre-packaged stack components that include all configuration,
 Docker setup, and Traefik routing.
 
-## Available Recipes
+## Available Blueprints
 
-| Recipe | Description |
+| Blueprint | Description |
 |--------|-------------|
 | laravel | PHP Laravel with Nginx, PHP-FPM, queues, Vite |
 | laravel-rust | Laravel for Rust (Axum, Inertia + React) scaffolded by `laravel new --rust` |
@@ -384,16 +385,16 @@ Docker setup, and Traefik routing.
 ## Usage
 
 ```bash
-# Add a service using a recipe
-mx add myservice --recipe=laravel
+# Add a service using a blueprint
+mx add myservice --blueprint=laravel
 
 # With custom domain
-mx add api --recipe=rust-api --domain=api.example.com
+mx add api --blueprint=rust-api --domain=api.example.com
 ```
 
-## Recipe Structure
+## Blueprint Structure
 
-Each recipe provides:
+Each blueprint provides:
 - Application source code template
 - Docker configuration (Dockerfile, compose files)
 - System files (supervisor, nginx/haproxy configs)
@@ -416,7 +417,7 @@ Each recipe provides:
 | `mx router down` | Stop the global router |
 | `mx router inspect` | Show router status and dashboard URL |
 | `mx infra setup` | Configure global infrastructure credentials |
-| `mx recipes` | List available recipes |
+| `mx blueprints` | List available blueprints |
 | `mx doctor` | Check dependencies and system health |
 
 ## Project Commands (run from project root)
@@ -424,7 +425,7 @@ Each recipe provides:
 | Command | Description |
 |---------|-------------|
 | `mx add <name>` | Add a new service to the project |
-| `mx add <name> --recipe=<type>` | Add service using a recipe |
+| `mx add <name> --blueprint=<type>` | Add service using a blueprint |
 | `mx upgrade` | Update project with latest scaffolding |
 | `mx dev [s=service]` | Start services in development mode |
 | `mx up [s=service]` | Start services in production mode |

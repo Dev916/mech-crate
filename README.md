@@ -66,11 +66,11 @@ The one residual, stated plainly: both stacks run, but a hostname belongs to one
 
 Starting a new service usually means cobbling: copy a Dockerfile from the last project, hand-port the test harness, rediscover the admin-panel setup, re-solve deployment. Piecemeal, every time.
 
-mx **recipes** are production-shaped service definitions that carry the accumulated decisions of the stacks they came from — dependency choices, testing setup, admin tooling, dev overrides, deploy configuration — applied in one motion:
+mx **blueprints** are production-shaped service definitions that carry the accumulated decisions of the stacks they came from — dependency choices, testing setup, admin tooling, dev overrides, deploy configuration — applied in one motion:
 
 ```bash
 mx new my-platform            # a complete project skeleton
-mx add api --recipe rust-api --domain api.localhost   # a service with its wisdom included
+mx add api --blueprint rust-api --domain api.localhost   # a service with its wisdom included
 mx upgrade --diff             # review what newer scaffolding would change
 mx upgrade                    # adopt it
 ```
@@ -152,7 +152,7 @@ mx router install && mx router up   # once per machine
 
 mx new my-app
 cd my-app
-mx add api --recipe rust-api --domain api.localhost
+mx add api --blueprint rust-api --domain api.localhost
 make doctor                          # check dependencies
 make init                            # initialize environment
 make dev                             # develop at http://api.localhost
@@ -160,9 +160,9 @@ make dev                             # develop at http://api.localhost
 
 No hand edit in between. `make init` generates the development credentials the database needs, so `make dev` reaches a healthy Postgres on a tree that nobody has touched.
 
-## Recipes
+## Blueprints
 
-| Recipe | Status | What it carries |
+| Blueprint | Status | What it carries |
 |--------|--------|-----------------|
 | `astro` | ✅ | Full-stack Astro 5 with Vue 3 islands, SSR, shadcn-vue, PrimeVue, global state, Cloudflare deployment |
 | `laravel` | ✅ | Laravel 12 + Octane (Swoole) with Filament admin & Inertia.js SSR frontend |
@@ -173,11 +173,11 @@ No hand edit in between. `make init` generates the development credentials the d
 | `rust-worker` | ✅ | High-performance job worker with Redis pub/sub, PostgreSQL, and local LLM evaluation |
 | `zola` | ✅ | Zola static site generator — single binary, no dependencies |
 
-All eight recipes are apply-verified by the test suite (installer round-trip conformance tests), and the assembled dev config of every one of them has to pass `docker compose config` straight after `mx add` — a recipe may not reference a compose file it does not ship. Where a recipe declares a framework initializer (`astro`, `laravel-rust`, `nuxt`, `zola`), `mx add` runs it, so the app arrives as the framework's own starter would make it with mx's wiring layered on top. Pass `--opt force_init=true` to start that app over: it deletes `apps/<service>/` and re-runs the initializer, so it is destructive by design.
+All eight blueprints are apply-verified by the test suite (installer round-trip conformance tests), and the assembled dev config of every one of them has to pass `docker compose config` straight after `mx add` — a blueprint may not reference a compose file it does not ship. Where a blueprint declares a framework initializer (`astro`, `laravel-rust`, `nuxt`, `zola`), `mx add` runs it, so the app arrives as the framework's own starter would make it with mx's wiring layered on top. Pass `--opt force_init=true` to start that app over: it deletes `apps/<service>/` and re-runs the initializer, so it is destructive by design.
 
-**A recipe boots unaided.** `mx new`, `mx add <svc> --recipe <r>`, `make dev`, with no hand edit in between, for every recipe that brings Postgres with it. `scripts/init.sh` used to copy `.env.secrets.template` verbatim and leave `DB_USER` / `DB_PASSWORD` / `DB_NAME` empty, which Postgres refuses to start on. `scripts/generate-secrets.sh` is now the single generation point every recipe shares: `make init` runs it, `make dev` runs `make init`, and it fills only values that are still empty or still a placeholder, so it never rotates a credential out from under a running database. `REDIS_PASSWORD` stays blank on purpose, because the shipped Redis wants no auth. `make doctor` names any key still unset, and any value still holding a `${VAR}` reference that Compose cannot resolve from a sibling env file.
+**A blueprint boots unaided.** `mx new`, `mx add <svc> --blueprint <r>`, `make dev`, with no hand edit in between, for every blueprint that brings Postgres with it. `scripts/init.sh` used to copy `.env.secrets.template` verbatim and leave `DB_USER` / `DB_PASSWORD` / `DB_NAME` empty, which Postgres refuses to start on. `scripts/generate-secrets.sh` is now the single generation point every blueprint shares: `make init` runs it, `make dev` runs `make init`, and it fills only values that are still empty or still a placeholder, so it never rotates a credential out from under a running database. `REDIS_PASSWORD` stays blank on purpose, because the shipped Redis wants no auth. `make doctor` names any key still unset, and any value still holding a `${VAR}` reference that Compose cannot resolve from a sibling env file.
 
-`mx recipes list` and `mx recipes info <name>` show what's installed; the [Recipe Authoring Guide](docs/development/RECIPE_AUTHORING_GUIDE.md) covers writing your own.
+`mx blueprints list` and `mx blueprints info <name>` show what's installed; the [Blueprint Authoring Guide](docs/development/RECIPE_AUTHORING_GUIDE.md) covers writing your own.
 
 ## The AI layer
 
@@ -192,7 +192,7 @@ mx rag gaps       # mine weak-scoring queries for research topics
 
 The MCP tools group into four families:
 
-- **Scaffold** — `mx_new`, `mx_add_service`, `mx_recipes_list`, `mx_recipe_info`, `mx_upgrade`
+- **Scaffold** — `mx_new`, `mx_add_service`, `mx_blueprints_list`, `mx_blueprint_info`, `mx_upgrade`
 - **Operate** — `make_dev`, `make_up`, `make_down`, `make_logs`, `make_shell`, `mx_router_*`
 - **Understand** — `project_analyze`, `project_detect`, `service_info`, `mx_doctor`
 - **Retrieve** — `rag_context`, `rag_search`, `rag_find_implementation`, `rag_compare_approaches`, `rag_get_guidance`, `rag_health`, and friends
@@ -201,7 +201,7 @@ An agent with these tools can scaffold a service, start the right subset of the 
 
 ## Remote blueprints (optional)
 
-Local recipes are fully self-sufficient — scaffolding, the router, and the CLI require no account. For teams that want organization-connected scaffolding, mx integrates with [unyform](https://unyform.ai): `mx login` links your org, and blueprints generated from your connected repositories become available alongside local recipes. That's the extent of it — an optional cloud source of recipes, not a dependency.
+Local blueprints are fully self-sufficient — scaffolding, the router, and the CLI require no account. For teams that want organization-connected scaffolding, mx integrates with [unyform](https://unyform.ai): `mx login` links your org, and blueprints generated from your connected repositories become available alongside local blueprints. That's the extent of it — an optional cloud source of blueprints, not a dependency.
 
 ## Quality
 
@@ -226,7 +226,7 @@ A release tag cannot ship unless its commit passes lint, tests, and coverage —
 | Guide | Description |
 |-------|-------------|
 | [Router Guide](docs/router.md) | Global Traefik reverse proxy setup |
-| [Recipe Authoring](docs/development/RECIPE_AUTHORING_GUIDE.md) | Create custom service recipes |
+| [Blueprint Authoring](docs/development/RECIPE_AUTHORING_GUIDE.md) | Create custom service blueprints |
 | [Rust CLI Development](docs/development/RUST_CLI_DEVELOPMENT.md) | Develop the mx CLI |
 | [Quick Reference](docs/development/QUICK_REFERENCE.md) | Common commands cheatsheet |
 | [Known-Broken Lane](tests/KNOWN_BROKEN.md) | Open defects and their red tests |
@@ -241,7 +241,7 @@ mech-crate/
 │   ├── mx-lib/             # core logic
 │   ├── mx-cli/             # the `mx` binary
 │   └── mx-mcp-server/      # MCP server for AI agents
-├── templates/              # project skeleton, recipes, router
+├── templates/              # project skeleton, blueprints, router
 └── docs/                   # documentation + techniques corpus
 ```
 

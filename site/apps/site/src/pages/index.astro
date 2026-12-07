@@ -365,7 +365,7 @@ const startCommand = [
                 re-solve deployment. Piecemeal, every time.
               </p>
               <p>
-                mx <strong>recipes</strong> are production-shaped service definitions that
+                mx <strong>blueprints</strong> are production-shaped service definitions that
                 carry the accumulated decisions of the stacks they came from: dependency
                 choices, testing setup, admin tooling, dev overrides, deploy configuration,
                 all applied in one motion. Eight ship in the box: Laravel, Laravel for Rust,
@@ -385,9 +385,9 @@ const startCommand = [
                 </div>
                 <div class="terminal__body">
                   <code><span class="prompt" aria-hidden="true">$ </span>mx new my-platform</code>
-                  <code><span class="prompt" aria-hidden="true">$ </span>mx add api --recipe rust-api \</code>
+                  <code><span class="prompt" aria-hidden="true">$ </span>mx add api --blueprint rust-api \</code>
                   <code>      --domain api.localhost</code>
-                  <code><span class="prompt" aria-hidden="true">$ </span>mx add web --recipe laravel-rust \</code>
+                  <code><span class="prompt" aria-hidden="true">$ </span>mx add web --blueprint laravel-rust \</code>
                   <code>      --with scheduler,storage</code>
                   <code><span class="prompt" aria-hidden="true">$ </span>make dev</code>
                 </div>

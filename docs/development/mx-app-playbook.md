@@ -72,13 +72,13 @@ mx init                       # once per machine: installs ~/.mech-crate (templa
 mx router install && mx router up   # once per machine: global Traefik (§5)
 mx new my-app [--infra cloudflare]  # scaffold the project shell
 cd my-app
-mx add web --recipe=nuxt            # or: astro | laravel | laravel-rust | rust-api | rust-leptos | rust-worker | zola
-mx add api --recipe=rust-api --domain api.my-app.localhost
+mx add web --blueprint=nuxt            # or: astro | laravel | laravel-rust | rust-api | rust-leptos | rust-worker | zola
+mx add api --blueprint=rust-api --domain api.my-app.localhost
 make dev                            # up with hot reload
 # → http://web.localhost, http://api.my-app.localhost — NO ports
 ```
 
-What `mx add <name> --recipe=<r>` does [crates/mx-cli/src/commands/add.rs; crates/mx-lib/src/recipe/installer.rs:71-123]: resolves the recipe's `recipe.json` (services, options, placeholders, templates, post_install), optionally runs the framework's own scaffolder (`init_app`, e.g. `npx nuxi init`), then Tera-interpolates templates into place: app source → `apps/<name>/`, compose baseline → `docker/compose/<name>.yml`, dev override → `<name>.dev.yml`, dockerfiles → `docker/dockerfiles/<name>/`, env → `docker/.config/.env.<name>`. The `--domain` option defaults to `<name>.localhost` and feeds the Traefik Host rule [templates/recipes/rust-api/recipe.json:23-26].
+What `mx add <name> --blueprint=<r>` does [crates/mx-cli/src/commands/add.rs; crates/mx-lib/src/recipe/installer.rs:71-123]: resolves the recipe's `recipe.json` (services, options, placeholders, templates, post_install), optionally runs the framework's own scaffolder (`init_app`, e.g. `npx nuxi init`), then Tera-interpolates templates into place: app source → `apps/<name>/`, compose baseline → `docker/compose/<name>.yml`, dev override → `<name>.dev.yml`, dockerfiles → `docker/dockerfiles/<name>/`, env → `docker/.config/.env.<name>`. The `--domain` option defaults to `<name>.localhost` and feeds the Traefik Host rule [templates/recipes/rust-api/recipe.json:23-26].
 
 Recipe fragments come router-wired out of the box — the five Traefik labels, the `devmesh-traefik` network, and **zero published app ports** (§5). Databases/redis ride along via `common://` fragments and stay off the router [templates/recipes/common/docker/compose/db.yml].
 
@@ -97,7 +97,7 @@ The following migration strategy is inferred from the folder contract, the recip
 
 1. **Scaffold a sibling, steal the shell.** Run `mx new <app>-mx` next to the existing repo, then copy `Makefile`, `make/`, `scripts/`, `docker/` (with its `.config/compose/system/dockerfiles` skeleton), and `tmp/` into the real repo. This satisfies the strict 4-marker detection contract in one move and guarantees current-template tooling.
 2. **Move source under `apps/<service>/`.** One directory per deployable unit. Keep the app's own package management untouched — mx wraps, it does not replace.
-3. **Write the service compose pair by cloning the closest recipe**, not the legacy samples: copy `templates/recipes/<closest>/docker/compose/service.yml` + `service.dev.yml`, substitute the `{{SERVICE_NAME}}`/`{{DOMAIN}}`/port placeholders by hand (or run `mx add <name> --recipe=<closest>` in a scratch project and copy the rendered output). Adjust `loadbalancer.server.port` to the app's internal port. Delete every `ports:` mapping for the app itself.
+3. **Write the service compose pair by cloning the closest recipe**, not the legacy samples: copy `templates/recipes/<closest>/docker/compose/service.yml` + `service.dev.yml`, substitute the `{{SERVICE_NAME}}`/`{{DOMAIN}}`/port placeholders by hand (or run `mx add <name> --blueprint=<closest>` in a scratch project and copy the rendered output). Adjust `loadbalancer.server.port` to the app's internal port. Delete every `ports:` mapping for the app itself.
 4. **Split env** into `docker/.config/.env.shared` (project-wide), `.env.secrets` (gitignored; template checked in), `.env.<service>` — matching the documented load order.
 5. **Dockerfiles** go to `docker/dockerfiles/<service>/app` (dev) and `app.prod`, built from repo root [docs/product-structure.md:39-41]; dev override sets `build.target: development` + source bind-mount `../../apps/<service>:/app:cached` for hot reload.
 6. **Verify the contract**: `mx doctor` (checks structure, not router), then `make dev` and confirm the URL resolves through the router (§5). An agent should treat `project_detect` via MCP returning true as the done-signal for the structural half.
@@ -168,7 +168,7 @@ Diagnostic bundle to gather when stuck: `mx router status`, `mx router logs`, `d
 
 ## 7. Agent quick-reference
 
-- New app: `mx new` → `mx add --recipe` → `make dev` → URL from compose Host labels. Never invent ports.
+- New app: `mx new` → `mx add --blueprint` → `make dev` → URL from compose Host labels. Never invent ports.
 - Existing app: §4 procedure — shell first, services one at a time, router from day one.
 - Before touching a project: `project_detect` (MCP) or check the 4 markers; before running anything: `mx router status`.
 - The URL is in the compose file. Read it; don't guess it.

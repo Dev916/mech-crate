@@ -23,10 +23,10 @@ pub enum Error {
     #[error("Project not found: {0}")]
     ProjectNotFound(String),
 
-    #[error("Recipe not found: {0}")]
+    #[error("Blueprint not found: {0}")]
     RecipeNotFound(String),
 
-    #[error("Invalid recipe: {0}")]
+    #[error("Invalid blueprint: {0}")]
     InvalidRecipe(String),
 
     #[error("Configuration error: {0}")]

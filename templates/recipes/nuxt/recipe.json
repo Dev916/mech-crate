@@ -88,10 +88,10 @@
   ],
 
   "notes": [
-    "`nuxi init` owns the app: package.json, nuxt.config.ts, tsconfig.json, app/app.vue and the starter tree are the scaffolder's, not this recipe's (bd:mech-crate-whj, the bd:mech-crate-874 call)",
-    "This recipe installs infra (compose, Dockerfiles, env) plus one app file: a dependency-free server/api/health.get.ts",
+    "`nuxi init` owns the app: package.json, nuxt.config.ts, tsconfig.json, app/app.vue and the starter tree are the scaffolder's, not this blueprint's (bd:mech-crate-whj, the bd:mech-crate-874 call)",
+    "This blueprint installs infra (compose, Dockerfiles, env) plus one app file: a dependency-free server/api/health.get.ts",
     "Styling, modules and rendering mode are the app's call: add them to the scaffolded nuxt.config.ts (for example `npx nuxi module add tailwindcss`)",
     "No lockfile ships: the Docker builds run `npm ci` when apps/<name>/package-lock.json exists and `npm install` otherwise",
-    "Re-scaffold an app from scratch with `mx add <name> --recipe nuxt --opt force_init=true` (deletes apps/<name> first)"
+    "Re-scaffold an app from scratch with `mx add <name> --blueprint nuxt --opt force_init=true` (deletes apps/<name> first)"
   ]
 }

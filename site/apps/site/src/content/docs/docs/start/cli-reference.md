@@ -6,7 +6,7 @@ sidebar:
 ---
 
 Two command surfaces, deliberately mirrored. `mx` works from anywhere and knows
-about global state: templates, recipes, the router. `make` works inside a
+about global state: templates, blueprints, the router. `make` works inside a
 project and is the same in every project. Where they overlap (`dev`, `up`,
 `down`, `logs`, `sh`, `ps`, `build`), they do the same thing.
 
@@ -31,15 +31,15 @@ Options:
 |---|---|
 | `mx init` | Install templates to `~/.mech-crate`. `--force` to overwrite, `--update` to refresh templates and keep config |
 | `mx new <NAME>` | Create a project. `--with <SERVICE>` (repeatable), `--infra <PROVIDER>`, `--no-prompt` |
-| `mx add <NAME>` | Add a service. `--recipe <RECIPE>`, `--domain <DOMAIN>`, `--opt <KEY=VALUE>`, `--with <FEATURE,...>` (switch on a recipe's optional features), `--no-prompt` (never ask about recipe options) |
-| `mx recipes list` \| `ls` | List available recipes |
-| `mx recipes info <NAME>` | Recipe description, features, options, services |
-| `mx recipes diff <SERVICE>` | Compare a service's files with what its recipe renders now (`--recipe`, `--opt`, `--stat`, `--exit-code`) |
-| `mx recipes update <SERVICE>` | Apply recipe changes that do not touch local edits; asks first (`--dry-run`, `--only <PATH>`, `--force`, `--yes`) |
-| `mx recipes apply <NAME>` | Apply a recipe to the current project |
-| `mx recipes versions <NAME>` | List available versions for a recipe |
-| `mx recipes pull <NAME>` | Pull a recipe from Unyform |
-| `mx recipes cache` | Manage cached recipes |
+| `mx add <NAME>` | Add a service. `--blueprint <BLUEPRINT>`, `--domain <DOMAIN>`, `--opt <KEY=VALUE>`, `--with <FEATURE,...>` (switch on a blueprint's optional features), `--no-prompt` (never ask about blueprint options) |
+| `mx blueprints list` \| `ls` | List available blueprints |
+| `mx blueprints info <NAME>` | Blueprint description, features, options, services |
+| `mx blueprints diff <SERVICE>` | Compare a service's files with what its blueprint renders now (`--blueprint`, `--opt`, `--stat`, `--exit-code`) |
+| `mx blueprints update <SERVICE>` | Apply blueprint changes that do not touch local edits; asks first (`--dry-run`, `--only <PATH>`, `--force`, `--yes`) |
+| `mx blueprints apply <NAME>` | Apply a blueprint to the current project |
+| `mx blueprints versions <NAME>` | List available versions for a blueprint |
+| `mx blueprints pull <NAME>` | Pull a blueprint from Unyform |
+| `mx blueprints cache` | Manage cached blueprints |
 | `mx upgrade` | Upgrade project scaffolding. `--diff`, `--dry-run`, `--yes`. See [Upgrade](/docs/framework/upgrade/) |
 | `mx self-update` | Update `mx` itself from the release channel. `--check` (exit 10 when newer exists), `--dry-run`, `--yes`, `--to <VERSION>`, `--rollback`, `--from-dir <DIR>`, `--pull` for source checkouts. See [Install](/docs/start/install/) |
 

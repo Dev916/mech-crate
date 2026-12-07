@@ -137,6 +137,8 @@ impl MxExecutor {
         let mut args = vec!["add", name];
 
         if let Some(r) = recipe {
+            // The spelling every mx understands: `--blueprint` exists only
+            // from 0.1.13, and this server can be newer than the `mx` on PATH.
             args.push("--recipe");
             args.push(r);
         }
@@ -161,12 +163,13 @@ impl MxExecutor {
         self.execute(&args, working_dir).await
     }
 
-    /// List available recipes
+    /// List available blueprints
     pub async fn list_recipes(&self) -> McpResult<CommandOutput> {
+        // `recipes`, not `blueprints`: see `add_service`.
         self.execute(&["recipes"], None).await
     }
 
-    /// Show recipe info
+    /// Show blueprint info
     pub async fn recipe_info(&self, recipe: &str) -> McpResult<CommandOutput> {
         self.execute(&["recipes", "info", recipe], None).await
     }

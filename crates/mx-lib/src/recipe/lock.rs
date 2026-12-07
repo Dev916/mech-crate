@@ -185,7 +185,7 @@ impl RecipeLock {
         for (service, entry) in &lock.services {
             if !is_safe_name(service) || !is_safe_name(&entry.recipe) {
                 return Err(Error::Config(format!(
-                    "{LOCK_PATH}: `{service}` / `{}` is not a valid service or recipe name",
+                    "{LOCK_PATH}: `{service}` / `{}` is not a valid service or blueprint name",
                     entry.recipe
                 )));
             }
@@ -360,12 +360,12 @@ impl FileState {
     pub fn label(self) -> &'static str {
         match self {
             FileState::InSync => "in sync",
-            FileState::RecipeChanged => "recipe changed",
-            FileState::NewInRecipe => "new in recipe",
+            FileState::RecipeChanged => "blueprint changed",
+            FileState::NewInRecipe => "new in blueprint",
             FileState::DeletedLocally => "deleted locally",
             FileState::EditedLocally => "edited locally",
             FileState::Conflict => "both changed",
-            FileState::RemovedFromRecipe => "removed from recipe",
+            FileState::RemovedFromRecipe => "removed from blueprint",
             FileState::Differs => "differs",
             FileState::Missing => "missing",
         }
@@ -577,7 +577,7 @@ pub fn apply(
     for path in &apply_options.only {
         if !statuses.iter().any(|s| &s.path == path) {
             return Err(Error::NotFound(format!(
-                "{path} is not a file the `{}` recipe manages for `{service}`",
+                "{path} is not a file the `{}` blueprint manages for `{service}`",
                 recipe.name
             )));
         }

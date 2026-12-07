@@ -1,10 +1,10 @@
-# MechCrate Recipes
+# MechCrate Blueprints
 
-Data-driven recipe system for scaffolding application stacks.
+Data-driven blueprint system for scaffolding application stacks.
 
 ## Architecture
 
-Each recipe is defined by **data (JSON)** + **templates (files)**:
+Each blueprint is defined by **data (JSON)** + **templates (files)**:
 
 ```
 recipes/
@@ -97,14 +97,14 @@ Use `{{PLACEHOLDER}}` in any template file:
 - `rust_crate` - lowercase, underscores (valid Rust crate name)
 - `ssr_bool` - `ssr`, `true`, `yes`, `on`, `1` → "true"; anything else → "false" (use it for any yes/no option)
 
-## Available Recipes
+## Available Blueprints
 
-| Recipe | Description |
+| Blueprint | Description |
 |--------|-------------|
 | `astro` | Astro 4 + Vue 3 SSR + shadcn-vue + PrimeVue + Pinia + PostgreSQL + Redis |
 | `laravel` | Laravel 12 + Octane (Swoole) + Filament + Inertia |
-| `laravel-rust` | Laravel for Rust via `laravel new --rust`; recipe adds infra + Vite dev overlay |
-| `nuxt` | Nuxt app via `nuxi init`; recipe adds infra + health |
+| `laravel-rust` | Laravel for Rust via `laravel new --rust`; blueprint adds infra + Vite dev overlay |
+| `nuxt` | Nuxt app via `nuxi init`; blueprint adds infra + health |
 | `rust-api` | Actix-web + SQLx (API only) |
 | `rust-leptos` | Leptos SSR + Actix + shadcn-ui + PostgreSQL + Redis |
 | `rust-worker` | Job worker with Redis pub/sub, PostgreSQL, LLM support |
@@ -112,21 +112,21 @@ Use `{{PLACEHOLDER}}` in any template file:
 ## Usage
 
 ```bash
-# List recipes
-mx recipes
+# List blueprints
+mx blueprints
 
-# Get recipe info
-mx recipes info laravel
+# Get blueprint info
+mx blueprints info laravel
 
-# Install a recipe
-mx add myapp --recipe=laravel
-mx add myapp --recipe=laravel --domain=myapp.com
-mx add myapi --recipe=rust-api --port=8080
+# Install a blueprint
+mx add myapp --blueprint=laravel
+mx add myapp --blueprint=laravel --domain=myapp.com
+mx add myapi --blueprint=rust-api --port=8080
 ```
 
-## Creating a New Recipe
+## Creating a New Blueprint
 
-1. Create recipe directory:
+1. Create blueprint directory:
    ```bash
    mkdir -p templates/recipes/myrecipe/{app,docker,config}
    ```
@@ -137,5 +137,5 @@ mx add myapi --recipe=rust-api --port=8080
 
 4. Test:
    ```bash
-   mx add test-service --recipe=myrecipe
+   mx add test-service --blueprint=myrecipe
    ```

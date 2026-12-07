@@ -46,12 +46,12 @@ is flat), but it is how they divide by what they let an agent *do*.
 
 ### Scaffold (5 tools)
 
-`mx_new` · `mx_add_service` · `mx_recipes_list` · `mx_recipe_info` ·
+`mx_new` · `mx_add_service` · `mx_blueprints_list` · `mx_blueprint_info` ·
 `mx_upgrade`
 
-Create a project, add a service from a [recipe](/docs/framework/recipes/),
-inspect what a recipe would install before installing it. This is where an agent
-gets a working service instead of a directory of guesses. The recipe carries
+Create a project, add a service from a [blueprint](/docs/framework/blueprints/),
+inspect what a blueprint would install before installing it. This is where an agent
+gets a working service instead of a directory of guesses. The blueprint carries
 the compose files, dockerfile, env conventions and router labels with it.
 
 `mx_upgrade` carries template improvements into a project that already exists.
@@ -102,7 +102,7 @@ to start one, not an empty result.
 
 Two document-compilation tools (`mx_docs_compile`, `mx_docs_list`) and eight
 `unyform_*` tools for [remote blueprints](/docs/framework/unyform/). The unyform
-tools are inert without an account; local recipes need none.
+tools are inert without an account; local blueprints need none.
 
 ## Deeper
 
