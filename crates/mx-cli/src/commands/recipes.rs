@@ -5,10 +5,10 @@ use clap::{Args, Subcommand};
 use console::style;
 
 use mx_lib::project::ProjectDetector;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
-use mx_lib::recipe::lock::{self, ApplyOptions, FileState};
+use mx_lib::recipe::lock::{self, ApplyOptions, FileState, Merge, Overlap};
 use mx_lib::recipe::{Recipe, RecipeInstaller};
 use mx_lib::unyform::UnyformClient;
 use mx_lib::{is_initialized, templates_dir};
@@ -88,6 +88,13 @@ enum RecipesSubcommand {
         /// Apply without asking. Files the blueprint dropped are kept
         #[arg(long, short = 'y')]
         yes: bool,
+        /// Do not merge files both sides changed; skip them
+        #[arg(long)]
+        no_merge: bool,
+        /// Where both sides changed the same lines, write both versions into the
+        /// file between conflict markers (your version is backed up to <file>.bak)
+        #[arg(long)]
+        conflict_markers: bool,
     },
     /// Manage cached blueprints
     Cache {
@@ -104,6 +111,27 @@ struct ServicePlan {
     rendered: lock::Rendered,
     statuses: Vec<lock::FileStatus>,
     previous: Option<lock::LockedService>,
+    /// For each file both sides changed: what merging it would give.
+    merges: BTreeMap<String, Merge>,
+}
+
+impl ServicePlan {
+    /// Files both sides changed in different places: merged without loss.
+    fn clean_merges(&self) -> usize {
+        self.merges
+            .values()
+            .filter(|m| matches!(m, Merge::Clean(_)))
+            .count()
+    }
+
+    /// Files both sides changed in the same place, by path.
+    fn overlapping(&self) -> Vec<&String> {
+        self.merges
+            .iter()
+            .filter(|(_, m)| matches!(m, Merge::Overlapping(_)))
+            .map(|(path, _)| path)
+            .collect()
+    }
 }
 
 impl RecipesCommand {
@@ -131,6 +159,8 @@ impl RecipesCommand {
                 force,
                 only,
                 yes,
+                no_merge,
+                conflict_markers,
             }) => self.update_service(
                 service,
                 recipe.as_deref(),
@@ -141,6 +171,9 @@ impl RecipesCommand {
                     force: *force,
                     only: only.clone(),
                     delete: Vec::new(),
+                    no_merge: *no_merge,
+                    overlaps: BTreeMap::new(),
+                    overlap_default: conflict_markers.then_some(Overlap::Markers),
                 },
             ),
             Some(RecipesSubcommand::Cache { action }) => {
@@ -338,6 +371,18 @@ impl RecipesCommand {
             previous.as_ref().map(|entry| &entry.files),
         )?;
 
+        let mut merges = BTreeMap::new();
+        for status in statuses.iter().filter(|s| s.state == FileState::Conflict) {
+            let base_hash = previous
+                .as_ref()
+                .and_then(|entry| entry.files.get(&status.path))
+                .map(String::as_str);
+            merges.insert(
+                status.path.clone(),
+                lock::merge_preview(&project_root, service, &rendered, &status.path, base_hash)?,
+            );
+        }
+
         Ok(ServicePlan {
             project_root,
             recipe,
@@ -345,6 +390,7 @@ impl RecipesCommand {
             rendered,
             statuses,
             previous,
+            merges,
         })
     }
 
@@ -374,20 +420,29 @@ impl RecipesCommand {
         println!();
     }
 
-    fn print_statuses(&self, statuses: &[lock::FileStatus]) {
-        for status in statuses {
+    fn print_statuses(&self, plan: &ServicePlan) {
+        for status in &plan.statuses {
             if status.state == FileState::InSync {
                 continue;
             }
+            let merge = plan.merges.get(&status.path);
+            let clean = matches!(merge, Some(Merge::Clean(_)));
             let label = format!("{:<20}", status.state.label());
-            let label = if status.state.is_safe_to_apply() {
+            let label = if status.state.is_safe_to_apply() || clean {
                 style(label).green()
             } else if status.state.is_drift() {
                 style(label).yellow()
             } else {
                 style(label).dim()
             };
-            println!("  {} {}", label, status.path);
+            // For a file both sides changed, say what a merge would do.
+            let note = match merge {
+                Some(Merge::Clean(_)) => " (different parts: merges cleanly)".to_string(),
+                Some(Merge::Overlapping(_)) => " (same lines: cannot merge)".to_string(),
+                Some(Merge::Unavailable(why)) => format!(" ({}: cannot merge)", why.label()),
+                None => String::new(),
+            };
+            println!("  {} {}{}", label, status.path, style(note).dim());
         }
     }
 
@@ -414,7 +469,7 @@ impl RecipesCommand {
             .collect();
         let local = plan.statuses.len() - in_sync - drift.len();
 
-        self.print_statuses(&plan.statuses);
+        self.print_statuses(&plan);
         if plan.statuses.len() != in_sync {
             println!();
         }
@@ -447,9 +502,10 @@ impl RecipesCommand {
 
         if !drift.is_empty() {
             println!();
-            if drift.iter().any(|s| s.state.is_safe_to_apply()) {
+            if drift.iter().any(|s| s.state.is_safe_to_apply()) || plan.clean_merges() > 0 {
                 println!(
-                    "Run `mx blueprints update {service}` to apply the changes that do not touch local edits."
+                    "Run `mx blueprints update {service}` to apply the changes that lose no local edit \
+                     (files changed on both sides in different places are merged)."
                 );
             } else {
                 println!(
@@ -478,7 +534,7 @@ impl RecipesCommand {
         self.print_plan_header(service, &plan);
 
         if dry_run {
-            self.print_statuses(&plan.statuses);
+            self.print_statuses(&plan);
             println!();
             println!("Dry run: nothing written.");
             return Ok(());
@@ -487,27 +543,80 @@ impl RecipesCommand {
         // Nothing in the project changes without a yes: from `--yes`, or from
         // the person at the terminal. A file the recipe dropped is asked about
         // on its own, and is kept when nobody is there to ask.
+        let merging = apply_options.only.is_empty() && !apply_options.force;
+        let clean = if merging && !apply_options.no_merge {
+            plan.clean_merges()
+        } else {
+            0
+        };
+        let overlapping = if merging && !apply_options.no_merge {
+            plan.overlapping()
+        } else {
+            Vec::new()
+        };
+        let marking = if apply_options.overlap_default == Some(Overlap::Markers) {
+            overlapping.len()
+        } else {
+            0
+        };
         let writes = plan
             .statuses
             .iter()
             .filter(|s| apply_options.selects(s))
-            .count();
+            .count()
+            + clean
+            + marking;
         let dropped: Vec<&lock::FileStatus> = plan
             .statuses
             .iter()
             .filter(|s| s.state == FileState::RemovedFromRecipe && !apply_options.selects(s))
             .collect();
-        if writes > 0 || !dropped.is_empty() {
-            self.print_statuses(&plan.statuses);
+        if writes > 0 || !dropped.is_empty() || !overlapping.is_empty() {
+            self.print_statuses(&plan);
             println!();
         }
-        if !yes && (writes > 0 || (!dropped.is_empty() && apply_options.only.is_empty())) {
-            use std::io::IsTerminal;
-            if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+        use std::io::IsTerminal;
+        let at_terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+        let asks_overlaps = !overlapping.is_empty() && marking == 0;
+        if !yes && !at_terminal {
+            if writes > 0 || (!dropped.is_empty() && apply_options.only.is_empty()) {
                 anyhow::bail!(
                     "`mx blueprints update` asks before it writes, and this is not a terminal. \
                      Pass --yes to apply (see the plan first with --dry-run)."
                 );
+            }
+        } else if !yes
+            && (writes > 0
+                || (!dropped.is_empty() && apply_options.only.is_empty())
+                || asks_overlaps)
+        {
+            let mut chosen = 0;
+            if asks_overlaps {
+                let choices = [
+                    "Skip it for now",
+                    "Write both versions into the file, between conflict markers (mine kept as .bak)",
+                    "Take the blueprint's version (mine kept as .bak)",
+                    "Keep mine and stop reporting this change",
+                ];
+                for path in &overlapping {
+                    let pick = dialoguer::Select::new()
+                        .with_prompt(format!(
+                            "{path}: you and the blueprint changed the same lines"
+                        ))
+                        .items(&choices)
+                        .default(0)
+                        .interact()?;
+                    let choice = match pick {
+                        1 => Overlap::Markers,
+                        2 => Overlap::TakeBlueprint,
+                        3 => Overlap::KeepMine,
+                        _ => continue,
+                    };
+                    if choice != Overlap::KeepMine {
+                        chosen += 1;
+                    }
+                    apply_options.overlaps.insert((*path).clone(), choice);
+                }
             }
             if apply_options.only.is_empty() {
                 for status in &dropped {
@@ -523,7 +632,7 @@ impl RecipesCommand {
                     }
                 }
             }
-            let changes = writes + apply_options.delete.len();
+            let changes = writes + apply_options.delete.len() + chosen;
             if changes == 0 {
                 println!("Nothing to apply.");
             } else if !dialoguer::Confirm::new()
@@ -550,6 +659,15 @@ impl RecipesCommand {
         for path in &applied.written {
             println!("  {} {}", style("updated").green(), path);
         }
+        for path in &applied.merged {
+            println!("  {} {}", style("merged ").green(), path);
+        }
+        for path in &applied.marked {
+            println!("  {} {}", style("markers").yellow(), path);
+        }
+        for path in &applied.kept_mine {
+            println!("  {} {}", style("kept   ").dim(), path);
+        }
         for path in &applied.removed {
             println!("  {} {}", style("removed").green(), path);
         }
@@ -567,9 +685,10 @@ impl RecipesCommand {
 
         println!();
         println!(
-            "{} {} updated, {} removed, {} skipped. {} now records this render.",
+            "{} {} updated, {} merged, {} removed, {} skipped. {} now records this render.",
             style("✓").green().bold(),
             applied.written.len(),
+            applied.merged.len(),
             applied.removed.len(),
             applied.skipped.len(),
             lock::LOCK_PATH
@@ -581,8 +700,17 @@ impl RecipesCommand {
             .collect();
         if applied.skipped.len() > kept.len() {
             println!(
-                "Skipped files have local changes. Review them with `mx blueprints diff {service}`, \
-                 then apply one with `--only <path>` or all with `--force` (each is backed up to <file>.bak)."
+                "Skipped files have local changes that could not be merged. Review them with \
+                 `mx blueprints diff {service}`, then take the blueprint's version of one with \
+                 `--only <path>` or of all with `--force`, or get both versions in the file with \
+                 `--conflict-markers` (each replaced file is backed up to <file>.bak)."
+            );
+        }
+        if !applied.marked.is_empty() {
+            println!(
+                "{} file(s) now hold both versions between `<<<<<<< yours` and `>>>>>>> blueprint`. \
+                 Edit each to the result you want; your version before this is in <file>.bak.",
+                applied.marked.len()
             );
         }
         if !kept.is_empty() {
@@ -599,7 +727,8 @@ impl RecipesCommand {
                 lock::BASE_DIR
             );
         }
-        if !applied.written.is_empty() || !applied.removed.is_empty() {
+        if !applied.written.is_empty() || !applied.removed.is_empty() || !applied.merged.is_empty()
+        {
             println!("Rebuild to pick the changes up: make dev s={service}");
         }
         Ok(())
