@@ -621,3 +621,177 @@ fn update_refuses_symlinks_instead_of_following_them() {
         "nothing was written through the link"
     );
 }
+
+// ── base copies (bd:mech-crate-smir) ─────────────────────────────────────
+
+use mx_lib::recipe::lock::BASE_DIR;
+
+impl Fixture {
+    fn base_path(&self, path: &str) -> PathBuf {
+        self.project.join(BASE_DIR).join("api").join(path)
+    }
+
+    fn lock_hash(&self, path: &str) -> String {
+        RecipeLock::load(&self.project).unwrap().services["api"].files[path].clone()
+    }
+
+    /// The base content on record for `path`, as the merge will read it.
+    fn base(&self, path: &str) -> Option<String> {
+        lock::base_content(&self.project, "api", path, &self.lock_hash(path))
+            .unwrap()
+            .map(|bytes| String::from_utf8(bytes).unwrap())
+    }
+}
+
+/// `mx add` keeps a copy of every file as the blueprint rendered it, so a
+/// later merge has the original to work from, not just its hash.
+#[test]
+fn add_keeps_a_copy_of_each_file_as_the_blueprint_rendered_it() {
+    let fx = fixture();
+    fx.add(&no_options());
+
+    assert_eq!(
+        fx.base(DOCKERFILE).as_deref(),
+        Some("FROM scratch\nEXPOSE 8080\n")
+    );
+    assert_eq!(fx.base(MAIN).as_deref(), Some("hello from api\n"));
+    // The copy is the render, not the project's file: an edit made straight
+    // after `mx add` does not leak into it.
+    write(&fx.project.join(MAIN), "edited\n");
+    assert_eq!(fx.base(MAIN).as_deref(), Some("hello from api\n"));
+    // One copy per locked file, nothing else.
+    let lock = RecipeLock::load(&fx.project).unwrap();
+    for path in lock.services["api"].files.keys() {
+        assert!(fx.base_path(path).is_file(), "no copy of {path}");
+    }
+    assert!(!fx.base_path("SCAFFOLDER_RAN").exists());
+}
+
+/// Update moves the copy forward for a file it applied and keeps the old
+/// one for a file it skipped: for a conflict the copy is still the content
+/// both sides started from.
+#[test]
+fn update_moves_the_copy_forward_only_for_files_it_applied() {
+    let fx = fixture();
+    fx.add(&no_options());
+    write(
+        &fx.recipe_file("Dockerfile"),
+        "FROM scratch\nEXPOSE {{PORT}}\nUSER app\n",
+    );
+    write(&fx.project.join(MAIN), "hello, edited here\n");
+    write(&fx.recipe_file("app/main.txt"), "hello, edited upstream\n");
+
+    fx.update(&no_options(), ApplyOptions::default());
+
+    assert_eq!(
+        fx.base(DOCKERFILE).as_deref(),
+        Some("FROM scratch\nEXPOSE 8080\nUSER app\n")
+    );
+    assert_eq!(fx.read(MAIN), "hello, edited here\n");
+    assert_eq!(
+        fx.base(MAIN).as_deref(),
+        Some("hello from api\n"),
+        "a skipped conflict keeps the common ancestor"
+    );
+}
+
+/// A lock written by mx 0.1.12 or 0.1.13 has hashes and no copies. The next
+/// update fills in every file whose content can be known: one the project
+/// never edited is its own base. An edited one stays without a copy.
+#[test]
+fn update_backfills_copies_for_a_lock_that_has_only_hashes() {
+    let fx = fixture();
+    fx.add(&no_options());
+    std::fs::remove_dir_all(fx.project.join(BASE_DIR)).unwrap();
+    assert_eq!(fx.base(DOCKERFILE), None);
+    // The project edited one file, and the blueprint then changed it too.
+    write(&fx.project.join(MAIN), "hello, edited here\n");
+    write(&fx.recipe_file("app/main.txt"), "hello, edited upstream\n");
+    // The project edited another that the blueprint left alone.
+    write(&fx.project.join(NOTES), "my notes\n");
+
+    let applied = fx.update(&no_options(), ApplyOptions::default());
+
+    assert!(applied.bases_stored.contains(&DOCKERFILE.to_string()));
+    assert_eq!(
+        fx.base(DOCKERFILE).as_deref(),
+        Some("FROM scratch\nEXPOSE 8080\n")
+    );
+    // Edited here, unchanged upstream: the render is still the base.
+    assert_eq!(fx.base(NOTES).as_deref(), Some("notes\n"));
+    // Edited on both sides: the original is gone, and nothing is made up.
+    assert_eq!(fx.base(MAIN), None);
+    assert!(!fx.base_path(MAIN).exists());
+
+    // A second run has nothing left to store.
+    let again = fx.update(&no_options(), ApplyOptions::default());
+    assert!(again.bases_stored.is_empty(), "{:?}", again.bases_stored);
+}
+
+/// The copies are committed, so they are as untrusted as the lock: one that
+/// no longer matches the lock's hash is ignored, a symlink is not followed,
+/// and a copy the lock does not account for is removed.
+#[test]
+fn a_copy_counts_only_while_it_matches_the_lock() {
+    let fx = fixture();
+    fx.add(&no_options());
+
+    write(&fx.base_path(DOCKERFILE), "FROM evil\n");
+    assert_eq!(fx.base(DOCKERFILE), None, "a tampered copy is not the base");
+
+    #[cfg(unix)]
+    {
+        let outside = fx.project.parent().unwrap().join("outside.txt");
+        write(&outside, "hello from api\n");
+        std::fs::remove_file(fx.base_path(MAIN)).unwrap();
+        std::os::unix::fs::symlink(&outside, fx.base_path(MAIN)).unwrap();
+        assert_eq!(fx.base(MAIN), None, "a link is not read through");
+    }
+
+    write(&fx.base_path("apps/api/stray.txt"), "not the blueprint's\n");
+    fx.update(&no_options(), ApplyOptions::default());
+
+    // The tampered copy is replaced by the real one, the stray is gone, and
+    // the link was replaced without writing through it.
+    assert_eq!(
+        fx.base(DOCKERFILE).as_deref(),
+        Some("FROM scratch\nEXPOSE 8080\n")
+    );
+    assert!(!fx.base_path("apps/api/stray.txt").exists());
+    #[cfg(unix)]
+    {
+        assert_eq!(fx.base(MAIN).as_deref(), Some("hello from api\n"));
+        assert!(!fx
+            .base_path(MAIN)
+            .symlink_metadata()
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        let outside = fx.project.parent().unwrap().join("outside.txt");
+        assert_eq!(
+            std::fs::read_to_string(outside).unwrap(),
+            "hello from api\n"
+        );
+    }
+}
+
+/// A file the blueprint dropped and the project agreed to delete takes its
+/// copy with it.
+#[test]
+fn a_deleted_file_takes_its_copy_with_it() {
+    let fx = fixture();
+    fx.add(&no_options());
+    assert!(fx.base_path("apps/api/.gitignore").is_file());
+    std::fs::remove_file(fx.recipe_file("app/gitignore.template")).unwrap();
+
+    fx.update(
+        &no_options(),
+        ApplyOptions {
+            delete: vec!["apps/api/.gitignore".to_string()],
+            ..ApplyOptions::default()
+        },
+    );
+
+    assert!(!fx.project.join("apps/api/.gitignore").exists());
+    assert!(!fx.base_path("apps/api/.gitignore").exists());
+}
