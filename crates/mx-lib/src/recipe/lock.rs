@@ -402,7 +402,16 @@ pub struct ScratchDir(PathBuf);
 impl ScratchDir {
     fn new() -> Result<Self> {
         let dir = std::env::temp_dir().join(format!("mx-render-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir)?;
+        // Private to this user: the temp directory may be shared, and what is
+        // rendered here is a project's files. `create`, not `create_all`: a
+        // directory someone else made first is refused, not adopted.
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&dir)?;
         Ok(Self(dir))
     }
 
@@ -795,15 +804,46 @@ fn name_the_sides(marked: &str) -> String {
 
 /// Write `bytes` to the project-relative `rel`, keeping the permissions of
 /// the file already there (an executable script stays executable).
+///
+/// The bytes are staged beside the target, inside the project, in a file
+/// created with the target's own mode, and then renamed over it. They never
+/// pass through the shared temp directory, where another local user could
+/// read them, and are never readable more widely than the file they become.
 fn write_bytes_into_project(project_root: &Path, rel: &str, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+
     let target = checked_target(project_root, rel)?;
-    let scratch = ScratchDir::new()?;
-    let staged = scratch.path().join("merged");
-    std::fs::write(&staged, bytes)?;
-    if let Ok(meta) = std::fs::metadata(&target) {
-        std::fs::set_permissions(&staged, meta.permissions())?;
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
     }
-    write_into_project(project_root, rel, &staged)
+    // The directories may have just been created; check again now they exist.
+    let target = checked_target(project_root, rel)?;
+    let file_name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let staging = target.with_file_name(format!(".{file_name}.mx-{}", uuid::Uuid::new_v4()));
+
+    let mut open = std::fs::OpenOptions::new();
+    // `create_new` fails on anything already at the name, a link included.
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mode = std::fs::metadata(&target)
+            .map(|meta| meta.permissions().mode() & 0o777)
+            .unwrap_or(0o600);
+        open.mode(mode);
+    }
+    let written = open
+        .open(&staging)
+        .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
+        .and_then(|()| std::fs::rename(&staging, &target));
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&staging);
+        return Err(e.into());
+    }
+    Ok(())
 }
 
 /// What to do with a `Conflict` file whose changes overlap, so that it
