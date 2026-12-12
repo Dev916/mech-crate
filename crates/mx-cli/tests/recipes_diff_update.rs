@@ -244,3 +244,78 @@ fn the_old_recipe_names_still_work_and_help_shows_only_the_new_ones() {
     assert!(help.contains("--blueprint"), "{help}");
     assert!(!help.contains("--recipe"), "{help}");
 }
+
+/// Both sides changed one file in different places: the project added a
+/// line at the top, the blueprint dropped one at the bottom. Update merges
+/// them, says so, and overlapping changes are left alone unless
+/// `--conflict-markers` asks for both versions in the file.
+#[test]
+fn update_merges_a_file_both_sides_changed_in_different_places() {
+    let sandbox = Sandbox::with_api_service();
+    let shipped = sandbox.read(DOCKERFILE);
+    let base_copy = format!("docker/.config/recipe-base/api/{DOCKERFILE}");
+    assert_eq!(
+        sandbox.read(&base_copy),
+        shipped,
+        "mx add keeps the original"
+    );
+
+    // "The blueprint changed since": lock and original describe an older render.
+    let rebase = |sandbox: &Sandbox, older: &str| {
+        sandbox.write(&base_copy, older);
+        let mut lock: serde_json::Value = serde_json::from_str(&sandbox.read(LOCK)).unwrap();
+        let hash = mx_lib::recipe::lock::hash_file(&sandbox.project.join(&base_copy)).unwrap();
+        lock["services"]["api"]["files"][DOCKERFILE] = serde_json::Value::String(hash);
+        sandbox.write(LOCK, &serde_json::to_string_pretty(&lock).unwrap());
+    };
+    let older = format!("{shipped}# line from an older blueprint\n");
+    rebase(&sandbox, &older);
+    sandbox.write(DOCKERFILE, &format!("# my header\n{older}"));
+
+    let out = sandbox.mx(&["blueprints", "diff", "api", "--stat"]);
+    let shown = text(&out);
+    assert!(
+        shown.contains("both changed") && shown.contains("merges cleanly"),
+        "{shown}"
+    );
+
+    let out = sandbox.mx(&["blueprints", "update", "api", "--no-merge", "--yes"]);
+    assert!(text(&out).contains("0 merged"), "{}", text(&out));
+    assert_eq!(sandbox.read(DOCKERFILE), format!("# my header\n{older}"));
+
+    let out = sandbox.mx(&["blueprints", "update", "api", "--yes"]);
+    let shown = text(&out);
+    assert!(out.status.success(), "{shown}");
+    assert!(
+        shown.contains("1 merged") && shown.contains("0 skipped"),
+        "{shown}"
+    );
+    assert_eq!(sandbox.read(DOCKERFILE), format!("# my header\n{shipped}"));
+    assert!(!sandbox.project.join(format!("{DOCKERFILE}.bak")).exists());
+
+    // Now the same line on both sides: the first line of the file.
+    let first_line_end = shipped.find('\n').unwrap() + 1;
+    let older = format!("# older first line\n{}", &shipped[first_line_end..]);
+    rebase(&sandbox, &older);
+    let mine = format!("# my first line\n{}", &shipped[first_line_end..]);
+    sandbox.write(DOCKERFILE, &mine);
+
+    let out = sandbox.mx(&["blueprints", "update", "api", "--yes"]);
+    let shown = text(&out);
+    assert!(
+        shown.contains("cannot merge") && shown.contains("1 skipped"),
+        "{shown}"
+    );
+    assert_eq!(sandbox.read(DOCKERFILE), mine);
+
+    let out = sandbox.mx(&["blueprints", "update", "api", "--yes", "--conflict-markers"]);
+    let shown = text(&out);
+    assert!(out.status.success(), "{shown}");
+    let marked = sandbox.read(DOCKERFILE);
+    assert!(
+        marked.starts_with("<<<<<<< yours\n# my first line\n=======\n")
+            && marked.contains(">>>>>>> blueprint\n"),
+        "{marked}"
+    );
+    assert_eq!(sandbox.read(&format!("{DOCKERFILE}.bak")), mine);
+}

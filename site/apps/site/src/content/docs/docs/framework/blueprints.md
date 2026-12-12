@@ -259,9 +259,27 @@ That says who changed it:
 | `blueprint changed` | The blueprint changed it; you did not | applies it |
 | `new in blueprint` | The blueprint renders a file it did not before | adds it |
 | `removed from blueprint` | The blueprint dropped it; you never changed it | asks; keeps it by default |
-| `both changed` | You and the blueprint both changed it | skips it |
+| `both changed` | You and the blueprint both changed it | merges it if the changes are in different places; otherwise skips it |
 | `edited locally` | You changed it; the blueprint did not | nothing to do |
 | `deleted locally` | You deleted it; the blueprint did not change it | nothing to do |
+
+When both sides changed a file, `update` merges the two sets of changes,
+starting from the original it kept at `mx add`. Changes to different parts of
+the file combine cleanly: you keep your edit and get the blueprint's, with no
+flag and no backup, because nothing is lost. The listing says which it will
+be: `merges cleanly` or `cannot merge`. `--no-merge` skips these files instead.
+
+Changes to the same lines cannot be combined for you. On a terminal, `update`
+asks what to do with each such file: skip it, take the blueprint's version,
+keep yours and stop being told about the change, or write both versions into
+the file between `<<<<<<< yours` and `>>>>>>> blueprint` for you to edit.
+`--conflict-markers` chooses that last one for every such file, which is the
+way to do it in a script. Your version is kept as `<file>.bak` first. A file
+with markers in it will not build until you resolve them.
+
+A file cannot be merged when its original is not on record (a service added
+with mx 0.1.12 or 0.1.13 and edited on both sides since) or when it is not
+text. It is skipped.
 
 For a skipped file, read the diff and either port the change by hand or take
 the blueprint's version with `mx blueprints update api --only <path>`. `--force` takes

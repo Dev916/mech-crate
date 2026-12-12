@@ -693,6 +693,133 @@ pub fn unified_diff(project_root: &Path, rendered: &Rendered, path: &str) -> Opt
     )
 }
 
+/// What a three-way merge of one `Conflict` file would produce: the
+/// blueprint's original (the base copy), the project's file, and the new
+/// render.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Merge {
+    /// The two sides changed different parts of the file: the merged text,
+    /// holding both sets of changes.
+    Clean(Vec<u8>),
+    /// They changed the same part: the text with a conflict marker around
+    /// each overlap (`<<<<<<< yours` / `=======` / `>>>>>>> blueprint`).
+    Overlapping(Vec<u8>),
+    /// The file cannot be merged.
+    Unavailable(NoMerge),
+}
+
+/// Why a file cannot be merged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoMerge {
+    /// The blueprint's original is not on record: a lock from before copies
+    /// were kept, for a file edited on both sides since.
+    NoOriginal,
+    /// One of the three versions is not text.
+    NotText,
+    /// The project no longer has the file.
+    Deleted,
+}
+
+impl NoMerge {
+    /// A short reason for listings.
+    pub fn label(self) -> &'static str {
+        match self {
+            NoMerge::NoOriginal => "no original on record",
+            NoMerge::NotText => "not text",
+            NoMerge::Deleted => "deleted locally",
+        }
+    }
+}
+
+fn as_text(bytes: &[u8]) -> Option<&str> {
+    if bytes.contains(&0) {
+        return None;
+    }
+    std::str::from_utf8(bytes).ok()
+}
+
+/// Merge the blueprint's changes to `path` into the project's edited file,
+/// without writing anything. `base_hash` is the lock's hash for the file.
+pub fn merge_preview(
+    project_root: &Path,
+    service: &str,
+    rendered: &Rendered,
+    path: &str,
+    base_hash: Option<&str>,
+) -> Result<Merge> {
+    if !is_contained_path(path) {
+        return Err(unsafe_path(path));
+    }
+    let Some(base) = base_content(project_root, service, path, base_hash.unwrap_or_default())?
+    else {
+        return Ok(Merge::Unavailable(NoMerge::NoOriginal));
+    };
+    let in_project = project_root.join(path);
+    let is_link = in_project
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink());
+    if is_link || !in_project.is_file() {
+        return Ok(Merge::Unavailable(NoMerge::Deleted));
+    }
+    let ours = std::fs::read(&in_project)?;
+    let theirs = std::fs::read(rendered.dir.path().join(path))?;
+    let (Some(base), Some(ours), Some(theirs)) = (as_text(&base), as_text(&ours), as_text(&theirs))
+    else {
+        return Ok(Merge::Unavailable(NoMerge::NotText));
+    };
+    let mut options = diffy::MergeOptions::new();
+    options.set_conflict_style(diffy::ConflictStyle::Merge);
+    Ok(match options.merge(base, ours, theirs) {
+        Ok(merged) => Merge::Clean(merged.into_bytes()),
+        Err(marked) => Merge::Overlapping(name_the_sides(&marked).into_bytes()),
+    })
+}
+
+/// diffy labels the two sides `ours` and `theirs`; say whose they are.
+fn name_the_sides(marked: &str) -> String {
+    let mut out = String::with_capacity(marked.len() + 16);
+    for line in marked.split_inclusive('\n') {
+        let (body, ending) = match line.strip_suffix('\n') {
+            Some(body) => (body, "\n"),
+            None => (line, ""),
+        };
+        match body {
+            "<<<<<<< ours" => out.push_str("<<<<<<< yours"),
+            ">>>>>>> theirs" => out.push_str(">>>>>>> blueprint"),
+            other => out.push_str(other),
+        }
+        out.push_str(ending);
+    }
+    out
+}
+
+/// Write `bytes` to the project-relative `rel`, keeping the permissions of
+/// the file already there (an executable script stays executable).
+fn write_bytes_into_project(project_root: &Path, rel: &str, bytes: &[u8]) -> Result<()> {
+    let target = checked_target(project_root, rel)?;
+    let scratch = ScratchDir::new()?;
+    let staged = scratch.path().join("merged");
+    std::fs::write(&staged, bytes)?;
+    if let Ok(meta) = std::fs::metadata(&target) {
+        std::fs::set_permissions(&staged, meta.permissions())?;
+    }
+    write_into_project(project_root, rel, &staged)
+}
+
+/// What to do with a `Conflict` file whose changes overlap, so that it
+/// cannot be merged cleanly. Without a choice the file is skipped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overlap {
+    /// Write the merge with conflict markers into the file, after backing
+    /// the project's version up to `<file>.bak`.
+    Markers,
+    /// Take the blueprint's version, after backing the project's up.
+    TakeBlueprint,
+    /// Leave the file as it is and record the blueprint's new version as
+    /// seen: the file is "edited locally" from then on.
+    KeepMine,
+}
+
 /// What `apply` did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Applied {
@@ -706,6 +833,13 @@ pub struct Applied {
     pub backups: Vec<String>,
     /// Files whose base copy (see [`BASE_DIR`]) was written by this run.
     pub bases_stored: Vec<String>,
+    /// Files both sides changed whose changes were merged cleanly.
+    pub merged: Vec<String>,
+    /// Files written with conflict markers for the project to resolve.
+    pub marked: Vec<String>,
+    /// Files left as the project has them, with the blueprint's new version
+    /// recorded as seen.
+    pub kept_mine: Vec<String>,
 }
 
 /// Which files `apply` may touch beyond the safe ones.
@@ -723,6 +857,13 @@ pub struct ApplyOptions {
     /// recipe dropped it: someone has to name it here, or in `only`, or pass
     /// `force`. One that is not named stays, and is reported again next time.
     pub delete: Vec<String>,
+    /// Do not merge: a file both sides changed is skipped, as it was before
+    /// merging existed.
+    pub no_merge: bool,
+    /// What to do with each file whose changes overlap, by path.
+    pub overlaps: BTreeMap<String, Overlap>,
+    /// What to do with overlapping files not named in `overlaps`.
+    pub overlap_default: Option<Overlap>,
 }
 
 impl ApplyOptions {
@@ -743,10 +884,11 @@ impl ApplyOptions {
 /// Bring a project's recipe-managed files up to the render, then record the
 /// new base in the lock.
 ///
-/// By default only files the project has not changed are touched, and no
-/// file is deleted (see [`ApplyOptions::delete`]). A file that is skipped
-/// keeps its old base in the lock (or none), so it is reported again next
-/// time.
+/// By default only changes that lose nothing are made: a file the project
+/// has not changed is updated, a file both sides changed is merged when the
+/// changes do not overlap (see [`merge_preview`]), and no file is deleted
+/// (see [`ApplyOptions::delete`]). A file that is skipped keeps its old base
+/// in the lock (or none), so it is reported again next time.
 #[allow(clippy::too_many_arguments)]
 pub fn apply(
     project_root: &Path,
@@ -776,7 +918,53 @@ pub fn apply(
         let in_render = rendered.dir.path().join(path);
         let old_base = previous.and_then(|p| p.files.get(path));
 
-        let selected = apply_options.selects(status);
+        let mut selected = apply_options.selects(status);
+
+        // A file both sides changed: merge it if that loses nothing, else do
+        // what was chosen for it, else leave it to be skipped below.
+        if !selected && status.state == FileState::Conflict && apply_options.only.is_empty() {
+            let choice = apply_options
+                .overlaps
+                .get(path)
+                .copied()
+                .or(apply_options.overlap_default);
+            let merge = if apply_options.no_merge {
+                None
+            } else {
+                Some(merge_preview(
+                    project_root,
+                    service,
+                    rendered,
+                    path,
+                    old_base.map(String::as_str),
+                )?)
+            };
+            match (merge, choice) {
+                (Some(Merge::Clean(merged)), _) => {
+                    write_bytes_into_project(project_root, path, &merged)?;
+                    files.insert(path.clone(), hash_file(&in_render)?);
+                    applied.merged.push(path.clone());
+                    continue;
+                }
+                (Some(Merge::Overlapping(marked)), Some(Overlap::Markers)) => {
+                    checked_target(project_root, path)?;
+                    let backup = format!("{path}.bak");
+                    write_into_project(project_root, &backup, &in_project)?;
+                    applied.backups.push(backup);
+                    write_bytes_into_project(project_root, path, &marked)?;
+                    files.insert(path.clone(), hash_file(&in_render)?);
+                    applied.marked.push(path.clone());
+                    continue;
+                }
+                (_, Some(Overlap::KeepMine)) if in_render.is_file() => {
+                    files.insert(path.clone(), hash_file(&in_render)?);
+                    applied.kept_mine.push(path.clone());
+                    continue;
+                }
+                (_, Some(Overlap::TakeBlueprint)) => selected = true,
+                _ => {}
+            }
+        }
 
         if status.state == FileState::InSync {
             if in_render.is_file() {
