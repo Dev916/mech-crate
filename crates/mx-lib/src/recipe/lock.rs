@@ -12,8 +12,15 @@
 //! lock entry (a service added before this existed) the comparison is
 //! two-way: the file either matches the recipe or it does not.
 //!
-//! Commit the lock file. It contains no secrets: only names, option values
-//! as typed, and hashes of rendered templates.
+//! Beside the lock, `docker/.config/recipe-base/<service>/` holds a copy of
+//! each file as the recipe rendered it ([`BASE_DIR`], [`base_content`]): the
+//! hash says whether a file changed, the copy says what it was, which is what
+//! a three-way merge needs. Locks written by mx 0.1.12 and 0.1.13 have no
+//! copies; `mx recipes update` fills in every one it can.
+//!
+//! Commit the lock file and the copies. They contain no secrets: only names,
+//! option values as typed, hashes, and rendered templates (the secrets file
+//! is not copied).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Component, Path, PathBuf};
@@ -27,6 +34,16 @@ use super::{Recipe, RecipeInstaller};
 
 /// Project-relative path of the lock file.
 pub const LOCK_PATH: &str = "docker/.config/recipe-lock.json";
+
+/// Project-relative directory holding, per service, a copy of each file as
+/// the blueprint rendered it: `<BASE_DIR>/<service>/<path>`.
+///
+/// The lock's hash says *whether* a file changed; a three-way merge also
+/// needs *what* the blueprint gave the project. These copies are that. The
+/// hash stays the authority: a stored copy counts only while its SHA-256
+/// equals the lock's hash for the file, so a stale or edited copy is ignored
+/// rather than trusted.
+pub const BASE_DIR: &str = "docker/.config/recipe-base";
 
 /// Current lock file format.
 const LOCK_VERSION: u32 = 1;
@@ -155,6 +172,168 @@ fn write_into_project(project_root: &Path, rel: &str, from: &Path) -> Result<()>
     if let Err(e) = std::fs::rename(&staging, &target) {
         let _ = std::fs::remove_file(&staging);
         return Err(e.into());
+    }
+    Ok(())
+}
+
+/// Whether a base copy is kept for `path`. The secrets file is left out: its
+/// rendered form holds only placeholders, but a second copy of a file whose
+/// first line says "do not commit" has no business in the repository, and a
+/// secrets file is never merged.
+fn keeps_base(path: &str) -> bool {
+    !path.ends_with(".env.secrets")
+}
+
+/// Project-relative path of the base copy of `path` for `service`.
+fn base_rel(service: &str, path: &str) -> Result<String> {
+    if !is_safe_name(service) {
+        return Err(Error::Config(format!(
+            "`{service}` is not a valid service name"
+        )));
+    }
+    if !is_contained_path(path) {
+        return Err(unsafe_path(path));
+    }
+    Ok(format!("{BASE_DIR}/{service}/{path}"))
+}
+
+/// The content the blueprint rendered for `path` in `service`, when a copy
+/// is on record and still matches `expected_hash` (the lock's hash for the
+/// file). `None` when there is no copy, it is not a regular file, or it no
+/// longer matches: the caller then has a hash but no content, as with a lock
+/// written by mx 0.1.12 or 0.1.13.
+pub fn base_content(
+    project_root: &Path,
+    service: &str,
+    path: &str,
+    expected_hash: &str,
+) -> Result<Option<Vec<u8>>> {
+    if expected_hash.is_empty() {
+        return Ok(None);
+    }
+    let rel = base_rel(service, path)?;
+    let target = match checked_target(project_root, &rel) {
+        Ok(target) => target,
+        // A symlink or an escaping directory where the copy should be: not ours.
+        Err(_) => return Ok(None),
+    };
+    if !target.is_file() {
+        return Ok(None);
+    }
+    let bytes = std::fs::read(&target)?;
+    if hex::encode(Sha256::digest(&bytes)) != expected_hash {
+        return Ok(None);
+    }
+    Ok(Some(bytes))
+}
+
+/// Bring a service's base copies in line with the lock entry about to be
+/// written. For each file with a known hash:
+///
+/// - a copy that already matches is left alone;
+/// - otherwise the render is copied when it is what the hash describes
+///   (a fresh install, a file just updated, a file in sync);
+/// - otherwise the project's own file is copied when it still equals the
+///   hash. This is the backfill for locks written before copies were kept:
+///   an unedited file *is* its base.
+///
+/// A file whose content cannot be found this way keeps its hash and simply
+/// has no copy. Copies of files the entry no longer lists are removed.
+/// Returns the paths whose copy was written.
+fn sync_bases(
+    project_root: &Path,
+    service: &str,
+    files: &BTreeMap<String, String>,
+    rendered_dir: &Path,
+) -> Result<Vec<String>> {
+    let mut stored = Vec::new();
+    for (path, hash) in files {
+        if hash.is_empty() || !keeps_base(path) {
+            continue;
+        }
+        if base_content(project_root, service, path, hash)?.is_some() {
+            continue;
+        }
+        let in_render = rendered_dir.join(path);
+        let in_project = project_root.join(path);
+        let source = if in_render.is_file() && &hash_file(&in_render)? == hash {
+            Some(in_render)
+        } else if in_project.is_file()
+            && !in_project
+                .symlink_metadata()
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(true)
+            && &hash_file(&in_project)? == hash
+        {
+            Some(in_project)
+        } else {
+            None
+        };
+        if let Some(source) = source {
+            let rel = base_rel(service, path)?;
+            // This directory is mx's own. A link where a copy belongs is
+            // removed (which does not follow it), never written through.
+            let at = project_root.join(&rel);
+            if at
+                .symlink_metadata()
+                .is_ok_and(|m| m.file_type().is_symlink())
+            {
+                std::fs::remove_file(&at)?;
+            }
+            write_into_project(project_root, &rel, &source)?;
+            stored.push(path.clone());
+        }
+    }
+    prune_bases(project_root, service, files)?;
+    Ok(stored)
+}
+
+/// Remove base copies for `service` that its lock entry no longer accounts
+/// for, then any directories left empty.
+fn prune_bases(project_root: &Path, service: &str, files: &BTreeMap<String, String>) -> Result<()> {
+    let rel = format!("{BASE_DIR}/{service}");
+    let Ok(root) = checked_target(project_root, &rel) else {
+        return Ok(());
+    };
+    // `is_dir` follows links; `checked_target` has already refused one here.
+    if !root.is_dir() {
+        return Ok(());
+    }
+    fn walk(dir: &Path, root: &Path, files: &BTreeMap<String, String>) -> Result<bool> {
+        let mut empty = true;
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let file_type = entry.file_type()?;
+            if file_type.is_dir() {
+                if walk(&path, root, files)? {
+                    std::fs::remove_dir(&path)?;
+                } else {
+                    empty = false;
+                }
+                continue;
+            }
+            let key = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            let wanted = files
+                .get(&key)
+                .is_some_and(|hash| !hash.is_empty() && keeps_base(&key));
+            // A link is never ours to keep; removing it does not follow it.
+            if wanted && file_type.is_file() {
+                empty = false;
+            } else {
+                std::fs::remove_file(&path)?;
+            }
+        }
+        Ok(empty)
+    }
+    if walk(&root, &root, files)? {
+        std::fs::remove_dir(&root)?;
     }
     Ok(())
 }
@@ -303,6 +482,9 @@ pub fn record_install(
     for file in &rendered.files {
         files.insert(file.clone(), hash_file(&rendered.dir.path().join(file))?);
     }
+    // Copies first: one that is written but not yet in the lock is inert,
+    // while a lock entry without its copies would look like an old lock.
+    sync_bases(project_root, service, &files, rendered.dir.path())?;
     let entry = entry_for(recipe, options, files);
 
     let mut lock = RecipeLock::load(project_root)?;
@@ -522,6 +704,8 @@ pub struct Applied {
     pub skipped: Vec<FileStatus>,
     /// Backups made of overwritten files that had local changes.
     pub backups: Vec<String>,
+    /// Files whose base copy (see [`BASE_DIR`]) was written by this run.
+    pub bases_stored: Vec<String>,
 }
 
 /// Which files `apply` may touch beyond the safe ones.
@@ -639,6 +823,8 @@ pub fn apply(
             applied.removed.push(path.clone());
         }
     }
+
+    applied.bases_stored = sync_bases(project_root, service, &files, rendered.dir.path())?;
 
     let mut lock = RecipeLock::load(project_root)?;
     lock.version = LOCK_VERSION;

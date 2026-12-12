@@ -592,6 +592,13 @@ impl RecipesCommand {
                 kept.len()
             );
         }
+        if !applied.bases_stored.is_empty() {
+            println!(
+                "Kept the blueprint's original of {} file(s) in {}/{service}. Commit it with the lock.",
+                applied.bases_stored.len(),
+                lock::BASE_DIR
+            );
+        }
         if !applied.written.is_empty() || !applied.removed.is_empty() {
             println!("Rebuild to pick the changes up: make dev s={service}");
         }

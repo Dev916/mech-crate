@@ -214,8 +214,11 @@ the exact version an app depends on. The corpus has the operational detail:
 7. **Post-install**: anything the blueprint declares: renames, `.gitignore`
    entries, commands, and the secret keys it needs generated.
 8. **Lock**: the blueprint, its version, the options you chose and a hash of every
-   file it rendered are recorded in `docker/.config/recipe-lock.json`. Commit
-   that file; it is what makes the next section possible.
+   file it rendered are recorded in `docker/.config/recipe-lock.json`, and a
+   copy of each file as rendered is kept under
+   `docker/.config/recipe-base/<service>/`. Commit both; they are what make
+   the next section possible. Neither holds a secret: the secrets file is
+   not copied.
 
 Templates and post-install steps can be conditional on an option, which is how
 an optional feature installs nothing at all when it is off.
@@ -286,6 +289,11 @@ Without a recorded base, a file that differs is listed as `differs` (or
 `missing`): mx can see the difference but not which side made it, so `update`
 applies those only with `--only` or `--force`. The first `update` records the
 service, and from then on files you took from the blueprint are tracked normally.
+
+A service added with mx 0.1.12 or 0.1.13 has a lock entry but no copies of
+the originals. The next `mx blueprints update <service> --yes` fills them in
+for every file whose original can be known: one you never edited is its own
+original. Nothing else changes, and the files you edited are left as they are.
 
 ## Writing your own
 
