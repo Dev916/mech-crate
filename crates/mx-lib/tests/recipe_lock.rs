@@ -999,6 +999,56 @@ fn a_file_with_no_original_or_that_is_not_text_is_not_merged() {
     assert_eq!(applied.skipped.len(), 2);
 }
 
+/// The scratch render is private to the user, and a merge leaves no staging
+/// file behind in the project.
+#[cfg(unix)]
+#[test]
+fn nothing_is_staged_where_another_user_could_read_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = fixture_with_a_long_file();
+    let (_, rendered, _) = fx.plan(&no_options());
+    let mode = std::fs::metadata(rendered.dir.path())
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(
+        mode & 0o777,
+        0o700,
+        "the scratch render is the user's alone"
+    );
+
+    write(
+        &fx.project.join(LONG),
+        "ONE, mine\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+    );
+    std::fs::set_permissions(
+        fx.project.join(LONG),
+        std::fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    write(
+        &fx.recipe_file("app/long.txt"),
+        "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN, upstream\n",
+    );
+    let applied = fx.update(&no_options(), ApplyOptions::default());
+    assert_eq!(applied.merged, vec![LONG]);
+    let mode = std::fs::metadata(fx.project.join(LONG))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(
+        mode & 0o777,
+        0o600,
+        "a private file stays private through a merge"
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(fx.project.join("apps/api"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".mx-"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
 /// A merged file keeps its mode, and is never written through a link.
 #[cfg(unix)]
 #[test]
