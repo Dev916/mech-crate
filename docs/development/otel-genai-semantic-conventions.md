@@ -15,18 +15,18 @@ researched: 2026-12-07
 sources:
   - https://github.com/open-telemetry/semantic-conventions-genai
   - https://github.com/open-telemetry/semantic-conventions-genai/releases/tag/v0.1.0
-  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/CHANGELOG.md
-  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/RELEASING.md
-  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/README.md
-  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/gen-ai-spans.md
-  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/client-inference.md
-  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/gen-ai-metrics.md
-  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/gen-ai-token-metrics.md
-  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/gen-ai-agent-spans.md
-  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/execute-tool.md
-  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/mcp.md
-  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/anthropic.md
-  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/gen-ai-events.md
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/CHANGELOG.md
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/RELEASING.md
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/README.md
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/gen-ai-spans.md
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/client-inference.md
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/gen-ai-metrics.md
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/gen-ai-token-metrics.md
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/gen-ai-agent-spans.md
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/execute-tool.md
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/mcp.md
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/anthropic.md
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/gen-ai-events.md
   - https://github.com/open-telemetry/semantic-conventions-genai/issues/511
   - https://github.com/open-telemetry/semantic-conventions-genai/issues/443
   - https://github.com/open-telemetry/semantic-conventions-genai/issues/624
@@ -52,6 +52,7 @@ sources:
   - https://dev.to/azena-ai/opentelemetrys-genai-semantic-conventions-are-not-stable-yet-heres-what-actually-shipped-in-2026-3mke
   - https://dev.to/dobybaxter127/i-instrumented-a-system-the-otel-genai-conventions-werent-built-for-heres-where-they-broke-40dh
   - https://www.solo.io/blog/tracing-genai-applications-is-not-enough
+  - https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/README.md
 ---
 
 # OpenTelemetry GenAI Semantic Conventions in Practice
@@ -62,11 +63,13 @@ This doc answers the standing question from `llm-token-cache-efficiency.md`: is 
 
 ## 1. Where the conventions stand
 
-**Everything is still Development.** Each GenAI page in the conventions repository carries "Status: Development": spans, client inference, agent spans, tool execution, metrics, token metrics, events, MCP and the Anthropic page [6][7][8][9][10][11][12][13]. The repository README mentions neither a stable marking nor a release candidate [5].
+**Everything is still Development.** Each GenAI page in the conventions repository carries "Status: Development": spans, client inference, agent spans, tool execution, metrics, token metrics, events, MCP and the Anthropic page [6][7][8][9][10][11][12][13][14]. The repository README mentions neither a stable marking nor a release candidate [5].
 
 **The conventions moved out of the core repository.** Core semantic-conventions v1.42.0 (2026-06-12) carries the note "Move Generative AI semantic conventions to a dedicated repository" and deprecates the `gen_ai.*` definitions in core [18]. The pages under opentelemetry.io/docs/specs/semconv/gen-ai are now stubs that say the content moved and is no longer maintained there [20]. The new home is `open-telemetry/semantic-conventions-genai` [1].
 
 **The first standalone release is v0.1.0, published 2026-11-21.** Its changelog describes it as the "First standalone release of the GenAI semantic conventions", lists changes since core v1.41.0 and depends on core v1.45.0 [2][3]. Versioning is now an independent 0.x line. Anyone watching core semantic-conventions releases for a GenAI 1.0 is watching the wrong repository.
+
+**The main branch is already ahead of the release, and it moves weekly.** This doc describes v0.1.0 unless it says otherwise, and the spec links in "Sources" are pinned to that tag. Unreleased changes on `main` are called out where they matter: the duration bucket boundaries and `gen_ai.agent.invocation.root` (section 2). On 2026-12-14 `main` also moved the cross-cutting guidance (content capture, the upload hook, the notes on token metrics) out of the per-signal pages into `docs/gen-ai/README.md` [40], so a link to a page on `main` may no longer hold the text it was cited for.
 
 **Schema URLs are designed but not served.** The release process says a release publishes the development registry at `https://opentelemetry.io/schemas/semconv-genai-dev/X.Y.Z-dev` [4]. On 2026-12-07 the 0.1.0-dev URL returned HTTP 404, and the README's schema-URL section is a TODO [5].
 
@@ -108,7 +111,7 @@ The core release notes record the history that older instrumentations still refl
 
 **Tool execution.** Span name `execute_tool {gen_ai.tool.name}`, kind INTERNAL, with `gen_ai.tool.name` required and `gen_ai.tool.call.id` conditionally required. `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result` are opt-in [11].
 
-**Agents.** `gen_ai.invoke_agent.internal` is an INTERNAL span named `invoke_agent {gen_ai.agent.name}` when the agent name is available; remote agents get a client span. `gen_ai.agent.invocation.root` marks a non-nested invocation [10]. The OpenTelemetry blog's reference tree is an `invoke_agent` span with child `chat` and `execute_tool` spans [21].
+**Agents.** `gen_ai.invoke_agent.internal` is an INTERNAL span named `invoke_agent {gen_ai.agent.name}` when the agent name is available; remote agents get a client span [10]. On `main`, not in v0.1.0, `gen_ai.agent.invocation.root` marks a non-nested invocation (added 2026-12-04) [40]. The OpenTelemetry blog's reference tree is an `invoke_agent` span with child `chat` and `execute_tool` spans [21].
 
 **MCP.** Spans are named `{mcp.method.name} {gen_ai.tool.name}`, with `mcp.method.name` required, and trace context travels in `params._meta` [12]. MCP is outside the first stabilisation wave [15].
 
@@ -133,7 +136,7 @@ Token metrics come in two families [9]:
 
 When a provider reports both consumed and billable tokens, instrumentation "MUST report billable tokens" [9].
 
-Duration metrics are histograms in seconds. `gen_ai.client.inference.duration` and `gen_ai.execute_tool.duration` use the buckets `[0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]`; `gen_ai.invoke_agent.duration` uses a longer scale that starts at 0.1 seconds [7][8][11]. Agent loops also get `gen_ai.invoke_agent.inference_calls` and `gen_ai.invoke_agent.tool_calls` with buckets `[1, 2, 4, 8, 16, 32, 64, 128]` [8].
+Duration metrics are histograms in seconds, and their bucket boundaries are not settled either. In v0.1.0, `gen_ai.client.inference.duration` and `gen_ai.execute_tool.duration` use `[0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92]` [7][8][11]. Unreleased `main` replaces that with `[0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]` [40], so histograms recorded by libraries on either side of the next release will not share buckets. `gen_ai.invoke_agent.duration` uses a longer scale that starts at 0.1 seconds in both [8]. Agent loops also get `gen_ai.invoke_agent.inference_calls` and `gen_ai.invoke_agent.tool_calls` with buckets `[1, 2, 4, 8, 16, 32, 64, 128]` [8].
 
 ### No cost
 
@@ -289,23 +292,24 @@ The points below are this doc's own reading of the sources, not claims any sourc
 - Re-checked on 2026-12-07 by fetching the raw files: the Development status on nine spec pages; every rename in the v0.1.0 table; the removal of the `OTEL_SEMCONV_STABILITY_OPT_IN` guidance; the capture and upload variable names; the token counter and histogram names; "proxy for cost approximation"; "MUST report billable tokens"; the Anthropic addition rule; the duration and agent-loop buckets; the 404 on the schema URL; the v0.1.0 publication timestamp from the GitHub releases API; Claude Code's statement that it does not set `gen_ai.usage.*` and its mapping; Langfuse's `/api/public/otel` endpoint.
 - Not re-checked beyond the research pass: Datadog's attribute list (the page renders client-side and a plain fetch returned none of the strings), the Vercel, Pydantic, OpenAI Agents, LangSmith, Phoenix and Honeycomb statements, and the issue threads #443, #511 and #624.
 - The Python routine in section 7 was run and printed `ok`. The Collector config was not run.
+- Reviewed 2026-12-15 against the v0.1.0 tag and `main`. Confirmed at the tag: the release date, the Development status of the nine pages, every rename in the table, the token counter and histogram names and the three quoted rules, the Anthropic addition rule, the content-capture and upload-hook variables, the agent-loop buckets, the schema-URL TODO and the 404, and the state and quoted text of #443, #511 and #624. Two things the first pass had read off `main` are not in v0.1.0 and are now marked as such: the `[0.01 ... 60]` duration buckets and `gen_ai.agent.invocation.root`. The spec links were re-pointed from `main` to the tag because `main` was restructured on 2026-12-14.
 
 ## Sources
 
 1. https://github.com/open-telemetry/semantic-conventions-genai
 2. https://github.com/open-telemetry/semantic-conventions-genai/releases/tag/v0.1.0
-3. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/CHANGELOG.md
-4. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/RELEASING.md
-5. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/README.md
-6. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/gen-ai-spans.md
-7. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/client-inference.md
-8. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/gen-ai-metrics.md
-9. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/gen-ai-token-metrics.md
-10. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/gen-ai-agent-spans.md
-11. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/execute-tool.md
-12. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/mcp.md
-13. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/anthropic.md
-14. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/gen-ai-events.md
+3. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/CHANGELOG.md
+4. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/RELEASING.md
+5. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/README.md
+6. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/gen-ai-spans.md
+7. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/client-inference.md
+8. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/gen-ai-metrics.md
+9. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/gen-ai-token-metrics.md
+10. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/gen-ai-agent-spans.md
+11. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/execute-tool.md
+12. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/mcp.md
+13. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/anthropic.md
+14. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/v0.1.0/docs/gen-ai/gen-ai-events.md
 15. https://github.com/open-telemetry/semantic-conventions-genai/issues/511
 16. https://github.com/open-telemetry/semantic-conventions-genai/issues/443
 17. https://github.com/open-telemetry/semantic-conventions-genai/issues/624
@@ -331,3 +335,4 @@ The points below are this doc's own reading of the sources, not claims any sourc
 37. https://dev.to/azena-ai/opentelemetrys-genai-semantic-conventions-are-not-stable-yet-heres-what-actually-shipped-in-2026-3mke
 38. https://dev.to/dobybaxter127/i-instrumented-a-system-the-otel-genai-conventions-werent-built-for-heres-where-they-broke-40dh
 39. https://www.solo.io/blog/tracing-genai-applications-is-not-enough
+40. https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/README.md
