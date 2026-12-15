@@ -197,7 +197,7 @@ impl AddCommand {
         println!();
         match locked {
             Ok(entry) => println!(
-                "Recorded in {} ({} files). Commit it: `mx blueprints diff {}` uses it.",
+                "Recorded in {} ({} files), with the originals beside it. Commit both: `mx blueprints diff {}` uses them.",
                 style(mx_lib::recipe::lock::LOCK_PATH).dim(),
                 entry.files.len(),
                 self.name

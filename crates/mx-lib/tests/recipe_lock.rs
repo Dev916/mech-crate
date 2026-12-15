@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use mx_lib::recipe::lock::{
-    self, ApplyOptions, FileState, FileStatus, RecipeLock, Rendered, LOCK_PATH,
+    self, ApplyOptions, FileState, FileStatus, Merge, NoMerge, Overlap, RecipeLock, Rendered,
+    LOCK_PATH,
 };
 use mx_lib::recipe::{Recipe, RecipeInstaller};
 
@@ -345,6 +346,7 @@ fn only_takes_one_file_from_the_recipe_and_backs_the_local_version_up() {
             force: false,
             only: vec![MAIN.to_string()],
             delete: vec![],
+            ..ApplyOptions::default()
         },
     );
 
@@ -371,6 +373,7 @@ fn only_takes_one_file_from_the_recipe_and_backs_the_local_version_up() {
             force: false,
             only: vec!["README.md".to_string()],
             delete: vec![],
+            ..ApplyOptions::default()
         },
     )
     .unwrap_err()
@@ -391,6 +394,7 @@ fn force_resets_every_file_to_the_recipe_with_backups() {
             force: true,
             only: vec![],
             delete: vec![],
+            ..ApplyOptions::default()
         },
     );
 
@@ -455,6 +459,7 @@ fn a_service_with_no_lock_entry_is_compared_two_way_and_adopted_on_update() {
             force: false,
             only: vec![DOCKERFILE.to_string()],
             delete: vec![],
+            ..ApplyOptions::default()
         },
     );
     assert_eq!(fx.read(DOCKERFILE), "FROM scratch\nEXPOSE 8080\n");
@@ -581,6 +586,7 @@ fn update_refuses_symlinks_instead_of_following_them() {
                 force: true,
                 only: vec![],
                 delete: vec![],
+                ..ApplyOptions::default()
             },
         )
     };
@@ -620,4 +626,466 @@ fn update_refuses_symlinks_instead_of_following_them() {
         !outside.join("app").exists(),
         "nothing was written through the link"
     );
+}
+
+// ── base copies (bd:mech-crate-smir) ─────────────────────────────────────
+
+use mx_lib::recipe::lock::BASE_DIR;
+
+impl Fixture {
+    fn base_path(&self, path: &str) -> PathBuf {
+        self.project.join(BASE_DIR).join("api").join(path)
+    }
+
+    fn lock_hash(&self, path: &str) -> String {
+        RecipeLock::load(&self.project).unwrap().services["api"].files[path].clone()
+    }
+
+    /// The base content on record for `path`, as the merge will read it.
+    fn base(&self, path: &str) -> Option<String> {
+        lock::base_content(&self.project, "api", path, &self.lock_hash(path))
+            .unwrap()
+            .map(|bytes| String::from_utf8(bytes).unwrap())
+    }
+}
+
+/// `mx add` keeps a copy of every file as the blueprint rendered it, so a
+/// later merge has the original to work from, not just its hash.
+#[test]
+fn add_keeps_a_copy_of_each_file_as_the_blueprint_rendered_it() {
+    let fx = fixture();
+    fx.add(&no_options());
+
+    assert_eq!(
+        fx.base(DOCKERFILE).as_deref(),
+        Some("FROM scratch\nEXPOSE 8080\n")
+    );
+    assert_eq!(fx.base(MAIN).as_deref(), Some("hello from api\n"));
+    // The copy is the render, not the project's file: an edit made straight
+    // after `mx add` does not leak into it.
+    write(&fx.project.join(MAIN), "edited\n");
+    assert_eq!(fx.base(MAIN).as_deref(), Some("hello from api\n"));
+    // One copy per locked file, nothing else.
+    let lock = RecipeLock::load(&fx.project).unwrap();
+    for path in lock.services["api"].files.keys() {
+        assert!(fx.base_path(path).is_file(), "no copy of {path}");
+    }
+    assert!(!fx.base_path("SCAFFOLDER_RAN").exists());
+}
+
+/// Update moves the copy forward for a file it applied and keeps the old
+/// one for a file it skipped: for a conflict the copy is still the content
+/// both sides started from.
+#[test]
+fn update_moves_the_copy_forward_only_for_files_it_applied() {
+    let fx = fixture();
+    fx.add(&no_options());
+    write(
+        &fx.recipe_file("Dockerfile"),
+        "FROM scratch\nEXPOSE {{PORT}}\nUSER app\n",
+    );
+    write(&fx.project.join(MAIN), "hello, edited here\n");
+    write(&fx.recipe_file("app/main.txt"), "hello, edited upstream\n");
+
+    fx.update(&no_options(), ApplyOptions::default());
+
+    assert_eq!(
+        fx.base(DOCKERFILE).as_deref(),
+        Some("FROM scratch\nEXPOSE 8080\nUSER app\n")
+    );
+    assert_eq!(fx.read(MAIN), "hello, edited here\n");
+    assert_eq!(
+        fx.base(MAIN).as_deref(),
+        Some("hello from api\n"),
+        "a skipped conflict keeps the common ancestor"
+    );
+}
+
+/// A lock written by mx 0.1.12 or 0.1.13 has hashes and no copies. The next
+/// update fills in every file whose content can be known: one the project
+/// never edited is its own base. An edited one stays without a copy.
+#[test]
+fn update_backfills_copies_for_a_lock_that_has_only_hashes() {
+    let fx = fixture();
+    fx.add(&no_options());
+    std::fs::remove_dir_all(fx.project.join(BASE_DIR)).unwrap();
+    assert_eq!(fx.base(DOCKERFILE), None);
+    // The project edited one file, and the blueprint then changed it too.
+    write(&fx.project.join(MAIN), "hello, edited here\n");
+    write(&fx.recipe_file("app/main.txt"), "hello, edited upstream\n");
+    // The project edited another that the blueprint left alone.
+    write(&fx.project.join(NOTES), "my notes\n");
+
+    let applied = fx.update(&no_options(), ApplyOptions::default());
+
+    assert!(applied.bases_stored.contains(&DOCKERFILE.to_string()));
+    assert_eq!(
+        fx.base(DOCKERFILE).as_deref(),
+        Some("FROM scratch\nEXPOSE 8080\n")
+    );
+    // Edited here, unchanged upstream: the render is still the base.
+    assert_eq!(fx.base(NOTES).as_deref(), Some("notes\n"));
+    // Edited on both sides: the original is gone, and nothing is made up.
+    assert_eq!(fx.base(MAIN), None);
+    assert!(!fx.base_path(MAIN).exists());
+
+    // A second run has nothing left to store.
+    let again = fx.update(&no_options(), ApplyOptions::default());
+    assert!(again.bases_stored.is_empty(), "{:?}", again.bases_stored);
+}
+
+/// The copies are committed, so they are as untrusted as the lock: one that
+/// no longer matches the lock's hash is ignored, a symlink is not followed,
+/// and a copy the lock does not account for is removed.
+#[test]
+fn a_copy_counts_only_while_it_matches_the_lock() {
+    let fx = fixture();
+    fx.add(&no_options());
+
+    write(&fx.base_path(DOCKERFILE), "FROM evil\n");
+    assert_eq!(fx.base(DOCKERFILE), None, "a tampered copy is not the base");
+
+    #[cfg(unix)]
+    {
+        let outside = fx.project.parent().unwrap().join("outside.txt");
+        write(&outside, "hello from api\n");
+        std::fs::remove_file(fx.base_path(MAIN)).unwrap();
+        std::os::unix::fs::symlink(&outside, fx.base_path(MAIN)).unwrap();
+        assert_eq!(fx.base(MAIN), None, "a link is not read through");
+    }
+
+    write(&fx.base_path("apps/api/stray.txt"), "not the blueprint's\n");
+    fx.update(&no_options(), ApplyOptions::default());
+
+    // The tampered copy is replaced by the real one, the stray is gone, and
+    // the link was replaced without writing through it.
+    assert_eq!(
+        fx.base(DOCKERFILE).as_deref(),
+        Some("FROM scratch\nEXPOSE 8080\n")
+    );
+    assert!(!fx.base_path("apps/api/stray.txt").exists());
+    #[cfg(unix)]
+    {
+        assert_eq!(fx.base(MAIN).as_deref(), Some("hello from api\n"));
+        assert!(!fx
+            .base_path(MAIN)
+            .symlink_metadata()
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        let outside = fx.project.parent().unwrap().join("outside.txt");
+        assert_eq!(
+            std::fs::read_to_string(outside).unwrap(),
+            "hello from api\n"
+        );
+    }
+}
+
+/// A file the blueprint dropped and the project agreed to delete takes its
+/// copy with it.
+#[test]
+fn a_deleted_file_takes_its_copy_with_it() {
+    let fx = fixture();
+    fx.add(&no_options());
+    assert!(fx.base_path("apps/api/.gitignore").is_file());
+    std::fs::remove_file(fx.recipe_file("app/gitignore.template")).unwrap();
+
+    fx.update(
+        &no_options(),
+        ApplyOptions {
+            delete: vec!["apps/api/.gitignore".to_string()],
+            ..ApplyOptions::default()
+        },
+    );
+
+    assert!(!fx.project.join("apps/api/.gitignore").exists());
+    assert!(!fx.base_path("apps/api/.gitignore").exists());
+}
+
+// ── three-way merge (bd:mech-crate-6ne0) ─────────────────────────────────
+
+const LONG: &str = "apps/api/long.txt";
+
+/// A fixture whose blueprint has a file long enough for the two sides to
+/// change different parts of it.
+fn fixture_with_a_long_file() -> Fixture {
+    let fx = fixture();
+    write(
+        &fx.recipe_file("app/long.txt"),
+        "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+    );
+    fx.add(&no_options());
+    fx
+}
+
+impl Fixture {
+    fn preview(&self, path: &str) -> Merge {
+        let (_, rendered, _) = self.plan(&no_options());
+        let hash = self.lock_hash(path);
+        lock::merge_preview(&self.project, "api", &rendered, path, Some(&hash)).unwrap()
+    }
+}
+
+/// The case merging exists for: the project changed the top of a file, the
+/// blueprint changed the bottom. Update keeps both, with no flag and no
+/// backup, because nothing is lost.
+#[test]
+fn changes_to_different_parts_of_a_file_are_merged() {
+    let fx = fixture_with_a_long_file();
+    write(
+        &fx.project.join(LONG),
+        "ONE, mine\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+    );
+    write(
+        &fx.recipe_file("app/long.txt"),
+        "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN, upstream\n",
+    );
+    let (_, _, statuses) = fx.plan(&no_options());
+    assert_eq!(state_of(&statuses, LONG), FileState::Conflict);
+    let merged = "ONE, mine\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN, upstream\n";
+    assert_eq!(fx.preview(LONG), Merge::Clean(merged.as_bytes().to_vec()));
+
+    let applied = fx.update(&no_options(), ApplyOptions::default());
+
+    assert_eq!(applied.merged, vec![LONG]);
+    assert!(applied.skipped.is_empty() && applied.backups.is_empty());
+    assert_eq!(fx.read(LONG), merged);
+    // The blueprint's side is now accounted for: what remains is the
+    // project's own edit, and the copy is the blueprint's new version.
+    let (_, _, statuses) = fx.plan(&no_options());
+    assert_eq!(state_of(&statuses, LONG), FileState::EditedLocally);
+    assert_eq!(
+        fx.base(LONG).as_deref(),
+        Some("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN, upstream\n")
+    );
+    // And the next blueprint change merges against that.
+    write(
+        &fx.recipe_file("app/long.txt"),
+        "one\ntwo\nthree\nfour\nFIVE, upstream\nsix\nseven\neight\nnine\nTEN, upstream\n",
+    );
+    let applied = fx.update(&no_options(), ApplyOptions::default());
+    assert_eq!(applied.merged, vec![LONG]);
+    assert_eq!(
+        fx.read(LONG),
+        "ONE, mine\ntwo\nthree\nfour\nFIVE, upstream\nsix\nseven\neight\nnine\nTEN, upstream\n"
+    );
+}
+
+/// `no_merge` is the behaviour before merging existed: both changed, skipped.
+#[test]
+fn no_merge_skips_a_file_both_sides_changed() {
+    let fx = fixture_with_a_long_file();
+    let mine = "ONE, mine\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n";
+    write(&fx.project.join(LONG), mine);
+    write(
+        &fx.recipe_file("app/long.txt"),
+        "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN, upstream\n",
+    );
+
+    let applied = fx.update(
+        &no_options(),
+        ApplyOptions {
+            no_merge: true,
+            ..ApplyOptions::default()
+        },
+    );
+
+    assert!(applied.merged.is_empty());
+    assert_eq!(applied.skipped.len(), 1);
+    assert_eq!(fx.read(LONG), mine);
+}
+
+/// Changes to the same line cannot be merged. By default the file is left
+/// alone; each of the three choices does what it says.
+#[test]
+fn overlapping_changes_are_skipped_unless_a_choice_is_made() {
+    let overlap = |choice: Option<Overlap>| {
+        let fx = fixture();
+        fx.add(&no_options());
+        write(&fx.project.join(MAIN), "hello, edited here\n");
+        write(&fx.recipe_file("app/main.txt"), "hello, edited upstream\n");
+        let applied = fx.update(
+            &no_options(),
+            ApplyOptions {
+                overlap_default: choice,
+                ..ApplyOptions::default()
+            },
+        );
+        (fx, applied)
+    };
+
+    // No choice: untouched, and reported again next time.
+    let (fx, applied) = overlap(None);
+    assert_eq!(applied.skipped.len(), 1);
+    assert_eq!(fx.read(MAIN), "hello, edited here\n");
+    assert!(matches!(fx.preview(MAIN), Merge::Overlapping(_)));
+
+    // Markers: both versions in the file, the project's version backed up.
+    let (fx, applied) = overlap(Some(Overlap::Markers));
+    assert_eq!(applied.marked, vec![MAIN]);
+    assert_eq!(applied.backups, vec![format!("{MAIN}.bak")]);
+    assert_eq!(
+        fx.read(MAIN),
+        "<<<<<<< yours\nhello, edited here\n=======\nhello, edited upstream\n>>>>>>> blueprint\n"
+    );
+    assert_eq!(fx.read(&format!("{MAIN}.bak")), "hello, edited here\n");
+    let (_, _, statuses) = fx.plan(&no_options());
+    assert_eq!(
+        state_of(&statuses, MAIN),
+        FileState::EditedLocally,
+        "resolving the markers is the project's edit, not a new conflict"
+    );
+
+    // Take the blueprint's: its version, the project's backed up.
+    let (fx, applied) = overlap(Some(Overlap::TakeBlueprint));
+    assert_eq!(applied.written, vec![MAIN]);
+    assert_eq!(fx.read(MAIN), "hello, edited upstream\n");
+    assert_eq!(fx.read(&format!("{MAIN}.bak")), "hello, edited here\n");
+
+    // Keep mine: nothing written, and it stops being a conflict.
+    let (fx, applied) = overlap(Some(Overlap::KeepMine));
+    assert_eq!(applied.kept_mine, vec![MAIN]);
+    assert!(applied.backups.is_empty());
+    assert_eq!(fx.read(MAIN), "hello, edited here\n");
+    let (_, _, statuses) = fx.plan(&no_options());
+    assert_eq!(state_of(&statuses, MAIN), FileState::EditedLocally);
+}
+
+/// A choice made for one path applies to that path only.
+#[test]
+fn a_choice_can_be_made_per_file() {
+    let fx = fixture();
+    fx.add(&no_options());
+    write(&fx.project.join(MAIN), "hello, edited here\n");
+    write(&fx.recipe_file("app/main.txt"), "hello, edited upstream\n");
+    write(&fx.project.join(NOTES), "my notes\n");
+    write(&fx.recipe_file("app/notes.txt"), "their notes\n");
+
+    let applied = fx.update(
+        &no_options(),
+        ApplyOptions {
+            overlaps: [(MAIN.to_string(), Overlap::KeepMine)].into(),
+            ..ApplyOptions::default()
+        },
+    );
+
+    assert_eq!(applied.kept_mine, vec![MAIN]);
+    assert_eq!(applied.skipped.len(), 1);
+    assert_eq!(applied.skipped[0].path, NOTES);
+}
+
+/// Without the blueprint's original there is nothing to merge against, and
+/// a file that is not text is never merged. Both stay skipped.
+#[test]
+fn a_file_with_no_original_or_that_is_not_text_is_not_merged() {
+    let fx = fixture_with_a_long_file();
+    write(
+        &fx.project.join(LONG),
+        "ONE, mine\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+    );
+    write(
+        &fx.recipe_file("app/long.txt"),
+        "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN, upstream\n",
+    );
+    std::fs::remove_file(fx.base_path(LONG)).unwrap();
+    assert_eq!(fx.preview(LONG), Merge::Unavailable(NoMerge::NoOriginal));
+
+    std::fs::write(fx.project.join(MAIN), b"mine\0binary").unwrap();
+    write(&fx.recipe_file("app/main.txt"), "hello, edited upstream\n");
+    assert_eq!(fx.preview(MAIN), Merge::Unavailable(NoMerge::NotText));
+
+    let applied = fx.update(&no_options(), ApplyOptions::default());
+    assert!(applied.merged.is_empty());
+    assert_eq!(applied.skipped.len(), 2);
+}
+
+/// The scratch render is private to the user, and a merge leaves no staging
+/// file behind in the project.
+#[cfg(unix)]
+#[test]
+fn nothing_is_staged_where_another_user_could_read_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = fixture_with_a_long_file();
+    let (_, rendered, _) = fx.plan(&no_options());
+    let mode = std::fs::metadata(rendered.dir.path())
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(
+        mode & 0o777,
+        0o700,
+        "the scratch render is the user's alone"
+    );
+
+    write(
+        &fx.project.join(LONG),
+        "ONE, mine\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+    );
+    std::fs::set_permissions(
+        fx.project.join(LONG),
+        std::fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    write(
+        &fx.recipe_file("app/long.txt"),
+        "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN, upstream\n",
+    );
+    let applied = fx.update(&no_options(), ApplyOptions::default());
+    assert_eq!(applied.merged, vec![LONG]);
+    let mode = std::fs::metadata(fx.project.join(LONG))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(
+        mode & 0o777,
+        0o600,
+        "a private file stays private through a merge"
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(fx.project.join("apps/api"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".mx-"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+/// A merged file keeps its mode, and is never written through a link.
+#[cfg(unix)]
+#[test]
+fn a_merge_keeps_the_file_mode_and_refuses_a_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let edit = |fx: &Fixture| {
+        write(
+            &fx.project.join(LONG),
+            "ONE, mine\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+        );
+        write(
+            &fx.recipe_file("app/long.txt"),
+            "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN, upstream\n",
+        );
+    };
+
+    let fx = fixture_with_a_long_file();
+    edit(&fx);
+    std::fs::set_permissions(
+        fx.project.join(LONG),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    fx.update(&no_options(), ApplyOptions::default());
+    let mode = std::fs::metadata(fx.project.join(LONG))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o755);
+
+    let fx = fixture_with_a_long_file();
+    edit(&fx);
+    let outside = fx.project.parent().unwrap().join("outside.txt");
+    std::fs::rename(fx.project.join(LONG), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, fx.project.join(LONG)).unwrap();
+    let before = std::fs::read_to_string(&outside).unwrap();
+    let applied = fx.update(&no_options(), ApplyOptions::default());
+    assert!(applied.merged.is_empty());
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), before);
 }

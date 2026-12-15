@@ -214,8 +214,11 @@ the exact version an app depends on. The corpus has the operational detail:
 7. **Post-install**: anything the blueprint declares: renames, `.gitignore`
    entries, commands, and the secret keys it needs generated.
 8. **Lock**: the blueprint, its version, the options you chose and a hash of every
-   file it rendered are recorded in `docker/.config/recipe-lock.json`. Commit
-   that file; it is what makes the next section possible.
+   file it rendered are recorded in `docker/.config/recipe-lock.json`, and a
+   copy of each file as rendered is kept under
+   `docker/.config/recipe-base/<service>/`. Commit both; they are what make
+   the next section possible. Neither holds a secret: the secrets file is
+   not copied.
 
 Templates and post-install steps can be conditional on an option, which is how
 an optional feature installs nothing at all when it is off.
@@ -256,9 +259,27 @@ That says who changed it:
 | `blueprint changed` | The blueprint changed it; you did not | applies it |
 | `new in blueprint` | The blueprint renders a file it did not before | adds it |
 | `removed from blueprint` | The blueprint dropped it; you never changed it | asks; keeps it by default |
-| `both changed` | You and the blueprint both changed it | skips it |
+| `both changed` | You and the blueprint both changed it | merges it if the changes are in different places; otherwise skips it |
 | `edited locally` | You changed it; the blueprint did not | nothing to do |
 | `deleted locally` | You deleted it; the blueprint did not change it | nothing to do |
+
+When both sides changed a file, `update` merges the two sets of changes,
+starting from the original it kept at `mx add`. Changes to different parts of
+the file combine cleanly: you keep your edit and get the blueprint's, with no
+flag and no backup, because nothing is lost. The listing says which it will
+be: `merges cleanly` or `cannot merge`. `--no-merge` skips these files instead.
+
+Changes to the same lines cannot be combined for you. On a terminal, `update`
+asks what to do with each such file: skip it, take the blueprint's version,
+keep yours and stop being told about the change, or write both versions into
+the file between `<<<<<<< yours` and `>>>>>>> blueprint` for you to edit.
+`--conflict-markers` chooses that last one for every such file, which is the
+way to do it in a script. Your version is kept as `<file>.bak` first. A file
+with markers in it will not build until you resolve them.
+
+A file cannot be merged when its original is not on record (a service added
+with mx 0.1.12 or 0.1.13 and edited on both sides since) or when it is not
+text. It is skipped.
 
 For a skipped file, read the diff and either port the change by hand or take
 the blueprint's version with `mx blueprints update api --only <path>`. `--force` takes
@@ -286,6 +307,11 @@ Without a recorded base, a file that differs is listed as `differs` (or
 `missing`): mx can see the difference but not which side made it, so `update`
 applies those only with `--only` or `--force`. The first `update` records the
 service, and from then on files you took from the blueprint are tracked normally.
+
+A service added with mx 0.1.12 or 0.1.13 has a lock entry but no copies of
+the originals. The next `mx blueprints update <service> --yes` fills them in
+for every file whose original can be known: one you never edited is its own
+original. Nothing else changes, and the files you edited are left as they are.
 
 ## Writing your own
 

@@ -35,7 +35,7 @@ Options:
 | `mx blueprints list` \| `ls` | List available blueprints |
 | `mx blueprints info <NAME>` | Blueprint description, features, options, services |
 | `mx blueprints diff <SERVICE>` | Compare a service's files with what its blueprint renders now (`--blueprint`, `--opt`, `--stat`, `--exit-code`) |
-| `mx blueprints update <SERVICE>` | Apply blueprint changes that do not touch local edits; asks first (`--dry-run`, `--only <PATH>`, `--force`, `--yes`) |
+| `mx blueprints update <SERVICE>` | Apply blueprint changes that lose no local edit, merging files both sides changed; asks first (`--dry-run`, `--only <PATH>`, `--force`, `--yes`, `--no-merge`, `--conflict-markers`) |
 | `mx blueprints apply <NAME>` | Apply a blueprint to the current project |
 | `mx blueprints versions <NAME>` | List available versions for a blueprint |
 | `mx blueprints pull <NAME>` | Pull a blueprint from Unyform |
