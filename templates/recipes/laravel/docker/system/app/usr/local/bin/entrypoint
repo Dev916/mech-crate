@@ -36,6 +36,22 @@ case "$APP_MODE" in
         if [ "$APP_ENV" = "local" ] || [ "$APP_ENV" = "development" ]; then
             echo "Starting in DEVELOPMENT mode..."
             rm -f "$SUPERVISOR_CONF/stack.prod.conf" "$SUPERVISOR_CONF/queue.conf" 2>/dev/null || true
+
+            # The dev container mounts the app from the host and keeps vendor/
+            # and node_modules/ in volumes of its own, which start empty and
+            # hide whatever the host has in those directories. Nothing else
+            # fills them, so do it here on the first start; later starts find
+            # them and skip this. `mx add` leaves no step to run by hand.
+            if [ ! -f /app/vendor/autoload.php ]; then
+                echo "Installing PHP dependencies (first start, a minute or two)..."
+                (cd /app && COMPOSER_ALLOW_SUPERUSER=1 composer install --no-interaction --no-progress) || exit 1
+                chown -R www-data:www-data /app/vendor
+            fi
+            if [ ! -x /app/node_modules/.bin/vite ]; then
+                echo "Installing Node dependencies (first start)..."
+                (cd /app && npm ci --no-audit --no-fund) || exit 1
+                chown -R www-data:www-data /app/node_modules
+            fi
         else
             echo "Starting in PRODUCTION mode..."
             rm -f "$SUPERVISOR_CONF/stack.dev.conf" "$SUPERVISOR_CONF/queue.conf" 2>/dev/null || true
@@ -65,6 +81,14 @@ esac
 # Run Laravel preparations (migrations, cache, etc.)
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Cache configuration from this container's environment, in every mode. The
+# worker and the scheduler need it as much as the app: without it they run on
+# whatever the image holds, not on REDIS_HOST / DB_HOST as set here.
+if [ "$APP_ENV" = "production" ]; then
+    echo "Caching configuration..."
+    (cd /app && php artisan config:cache)
+fi
+
 if [ "$APP_MODE" = "app" ]; then
     cd /app
 
@@ -88,10 +112,8 @@ if [ "$APP_MODE" = "app" ]; then
         php artisan migrate --force
     fi
 
-    # Cache configuration in production
+    # Cache routes, views and events in production
     if [ "$APP_ENV" = "production" ]; then
-        echo "Caching configuration..."
-        php artisan config:cache
         php artisan route:cache
         php artisan view:cache
         php artisan event:cache

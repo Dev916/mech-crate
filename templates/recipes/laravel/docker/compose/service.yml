@@ -54,7 +54,7 @@ services:
       - traefik.docker.network=devmesh-traefik
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost/up"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/up"]
       interval: 10s
       timeout: 3s
       retries: 3

@@ -6,6 +6,11 @@ services:
   {{SERVICE_NAME}}:
     build:
       target: development
+    # The first start installs PHP and Node dependencies into the vendor/ and
+    # node_modules/ volumes before the app answers; give it time before the
+    # probe counts failures. Later starts are healthy within seconds.
+    healthcheck:
+      start_period: 300s
     volumes:
       - ../../apps/{{SERVICE_NAME}}:/app
       - /app/vendor
