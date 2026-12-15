@@ -129,16 +129,9 @@
   },
   
   "next_steps": [
-    "cd apps/{{SERVICE_NAME}}",
-    "composer install",
-    "npm install",
-    "cp .env.example .env && php artisan key:generate",
-    "php artisan octane:install --server=swoole",
-    "php artisan horizon:install",
-    "php artisan migrate",
-    "php artisan make:filament-user",
-    "npm run build",
-    "make dev s={{SERVICE_NAME}}"
+    "make dev s={{SERVICE_NAME}}  (the first start installs PHP and Node dependencies in the container; allow a few minutes)",
+    "make shell s={{SERVICE_NAME}}, then: php artisan migrate",
+    "in the same shell: php artisan make:filament-user"
   ],
   
   "notes": [

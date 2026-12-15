@@ -130,7 +130,7 @@ RUN yarn install
 # DOCKER_BUILD=true skips wayfinder plugin (requires Laravel runtime)
 # Types should be pre-generated and committed to the repository
 ENV NODE_ENV=production DOCKER_BUILD=true
-RUN yarn run build
+RUN yarn run build:ssr
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Vendor Dependencies Stage
@@ -191,12 +191,16 @@ COPY --from=frontend /app/bootstrap/ssr ./bootstrap/ssr
 # Generate autoloader and optimize
 RUN composer dump-autoload --optimize --classmap-authoritative
 
-# Cache config and routes
-RUN php artisan config:cache && \
-    php artisan route:cache && \
+# Cache routes, views and events. Configuration is NOT cached here: it is
+# read from the environment, and at build time there is none, so a config
+# cache baked into the image records the defaults (Redis and the database on
+# 127.0.0.1) and every container started from it uses them. The entrypoint
+# caches configuration at start, from the container's real environment.
+RUN php artisan route:cache && \
     php artisan view:cache && \
     php artisan event:cache && \
-    (php artisan filament:cache-components 2>/dev/null || true)
+    (php artisan filament:cache-components 2>/dev/null || true) && \
+    php artisan config:clear
 
 # Set permissions - www-data owns all application files
 RUN mkdir -p /app/storage/framework/{cache,sessions,views} \
@@ -220,7 +224,7 @@ EXPOSE 80 13714
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD wget -q --spider http://localhost/up || exit 1
+    CMD wget -q --spider http://127.0.0.1/up || exit 1
 
 # Container runs as root (Supervisor needs it for process management)
 # Supervisor spawns Nginx and Octane processes as www-data
