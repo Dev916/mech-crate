@@ -1,0 +1,19 @@
+docs/unyform/CC_LOCAL_PLUGIN_DESIGN.md
+  s_7d0b65059b42c0::t_65e35a1f08ce0e 71,126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.18",
+  "base_commit_sha": "25fe691f85747a1a028c10a576ec21aa26662f7e",
+  "prompts": {},
+  "sessions": {
+    "s_7d0b65059b42c0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbdc7a20-22ba-4d2e-a8ed-899ccbe238f5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dzmitry Afanasenka <38220597+dzmitryafanasenka@users.noreply.github.com>"
+    }
+  }
+}
