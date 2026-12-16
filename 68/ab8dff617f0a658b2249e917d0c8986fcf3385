@@ -1,0 +1,19 @@
+crates/mx-cli/src/main.rs
+  s_7d0b65059b42c0::t_ae8570d99470d1 135-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.18",
+  "base_commit_sha": "68ab8dff617f0a658b2249e917d0c8986fcf3385",
+  "prompts": {},
+  "sessions": {
+    "s_7d0b65059b42c0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbdc7a20-22ba-4d2e-a8ed-899ccbe238f5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dzmitry Afanasenka <38220597+dzmitryafanasenka@users.noreply.github.com>"
+    }
+  }
+}
