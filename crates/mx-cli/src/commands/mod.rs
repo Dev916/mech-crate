@@ -4,6 +4,7 @@ pub mod add;
 pub mod aws;
 pub mod build;
 pub mod cc_plugin;
+mod cc_repo;
 pub mod cf;
 pub mod dev;
 pub mod docs;
