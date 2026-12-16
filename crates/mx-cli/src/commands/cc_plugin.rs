@@ -163,10 +163,10 @@ impl CcPluginCommand {
                 status(settings.as_deref(), config.as_deref())
             }
             CcPluginSubcommand::Session { config, base_url } => {
-                session_handler(config.as_deref(), base_url.as_deref()).await
+                session_handler(read_hook_stdin(), config.as_deref(), base_url.as_deref()).await
             }
             CcPluginSubcommand::Stop { config, base_url } => {
-                stop_handler(config.as_deref(), base_url.as_deref()).await
+                stop_handler(read_hook_stdin(), config.as_deref(), base_url.as_deref()).await
             }
         }
     }
@@ -677,6 +677,9 @@ fn unix_now() -> u64 {
 /// TTY (manual invocation — don't block waiting for a human to type) or the
 /// payload is absent/unparseable. Always best-effort: a missing payload just
 /// means no session correlation, never an error.
+///
+/// Called where a handler is started, not inside it: it waits until stdin is
+/// closed, and a test inherits a stdin that may never be.
 fn read_hook_stdin() -> Option<Value> {
     use std::io::{IsTerminal, Read};
     if std::io::stdin().is_terminal() {
@@ -748,12 +751,10 @@ fn write_session_state(path: &Path, state: &SessionState) -> Result<()> {
 /// path — CC's hook contract is that anything the SessionStart command writes
 /// to stdout is injected verbatim, so on failure we write nothing and exit 0.
 async fn session_handler(
+    payload: Option<Value>,
     config_path_override: Option<&Path>,
     base_url_override: Option<&str>,
 ) -> Result<()> {
-    // Read CC's hook payload first (cheap, local) so a session_id is available
-    // to correlate the later audit even if the network fetch is slow.
-    let payload = read_hook_stdin();
     let session_id = payload.as_ref().and_then(session_id_from_hook);
     // A `cwd` that is not a string becomes the empty path, which is no
     // directory: only an absent one means the process directory.
@@ -990,10 +991,10 @@ pub(crate) struct AuditEvent {
 /// The state file is always removed afterward to keep the sessions dir from
 /// growing unbounded (audit is best-effort telemetry; there is no retry).
 async fn stop_handler(
+    payload: Option<Value>,
     config_path_override: Option<&Path>,
     base_url_override: Option<&str>,
 ) -> Result<()> {
-    let payload = read_hook_stdin();
     let session_id = match payload.as_ref().and_then(session_id_from_hook) {
         Some(s) => s,
         None => {
@@ -1641,7 +1642,7 @@ mod tests {
                 .as_nanos()
         ));
         let _ = fs::remove_file(&nonexistent);
-        let res = session_handler(Some(&nonexistent), None).await;
+        let res = session_handler(None, Some(&nonexistent), None).await;
         assert!(res.is_ok(), "missing config must NOT propagate as an error");
     }
 
@@ -1859,8 +1860,7 @@ mod tests {
 
     #[tokio::test]
     async fn stop_handler_is_noop_without_session_or_state() {
-        // No stdin payload (test harness stdin isn't a hook payload) → handler
-        // must return Ok without touching the network. Config exists but there
+        // No payload → handler must return Ok without touching the network. Config exists but there
         // is no session_id, so it exits early.
         let cfg_path = temp_config_path();
         let _ = fs::remove_file(&cfg_path);
@@ -1872,7 +1872,7 @@ mod tests {
             },
         )
         .unwrap();
-        let res = stop_handler(Some(&cfg_path), None).await;
+        let res = stop_handler(None, Some(&cfg_path), None).await;
         assert!(
             res.is_ok(),
             "stop must fail soft when there's nothing to audit"
