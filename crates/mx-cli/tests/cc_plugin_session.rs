@@ -271,8 +271,6 @@ async fn each_form_of_origin_gives_its_exact_body() {
         ("ssh://git@github.com/o/r.git", "github.com/o/r"),
         ("ssh://git@ssh.github.com:443/o/r.git", "github.com/o/r"),
         ("git@github.com:o/r.git", "github.com/o/r"),
-        ("https://gitlab.com/a/b/c.git", "gitlab.com/a/b/c"),
-        ("git@gitlab.com:o/r.git", "gitlab.com/o/r"),
     ];
     for (url, repository) in hosted {
         sb.git(&repo, &["remote", "set-url", "origin", url]);
@@ -295,7 +293,10 @@ async fn each_form_of_origin_gives_its_exact_body() {
         "ext::sh -c x/repo",
         "https://github.com/o/r?token=secret",
         "https://github.com/o",
+        "https://github.com/o/r/x",
         "https://[::1]/o/r",
+        "https://gitlab.com/a/b/c.git",
+        "git@gitlab.com:o/r.git",
     ];
     for url in unusable {
         sb.git(&repo, &["remote", "set-url", "origin", url]);
@@ -357,6 +358,37 @@ async fn a_directory_without_a_usable_origin_is_sent_as_none() {
         );
     }
     assert!(!sb.path("mx/sessions").exists(), "nothing to audit");
+}
+
+/// The path on such a host is often a directory of a user's home.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_on_another_host_is_neither_sent_nor_printed() {
+    let sb = Sandbox::new();
+    let server = gateway(ResponseTemplate::new(200).set_body_json(empty_answer(
+        "not_identified",
+        4,
+        [0; 4],
+    )))
+    .await;
+    let repo = sb.repo("repo", Some("placeholder"));
+    for url in [
+        "git@canary.example:/home/alice/r.git",
+        "canary.example:~alice/r.git",
+        "alice@canary.example:/Users/alice/code/r",
+        "ssh://git@canary.example/home/alice/r.git",
+        "ssh://canary.example/~alice/r",
+        "https://canary.example/alice/r",
+    ] {
+        sb.git(&repo, &["remote", "set-url", "origin", url]);
+        let out = sb.run_in(&server, &repo);
+        assert_eq!(last_body(&server).await, NONE, "{url}");
+        assert!(out.stdout.is_empty());
+        assert_eq!(
+            err(&out),
+            "mx cc-plugin session: no Unyform context: this directory has no usable `origin` remote (origin is not on github.com)\n",
+            "{url}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

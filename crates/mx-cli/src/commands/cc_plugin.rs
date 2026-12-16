@@ -831,7 +831,7 @@ async fn session_handler(
 const NO_REPOSITORY: &str = "none";
 
 /// POST `/v1/cc/session` and parse the block + blueprint signal. `repository`
-/// is `<host>/<path>` or [`NO_REPOSITORY`], and all that is said about the
+/// is `github.com/<owner>/<name>` or [`NO_REPOSITORY`], and all that is said about the
 /// session. Kept separate from `session_handler` so tests can drive it against
 /// a wiremock stand-in.
 pub(crate) async fn fetch_session(

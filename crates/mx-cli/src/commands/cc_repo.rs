@@ -1,7 +1,7 @@
 //! Which repository a Claude Code session runs in, for `mx cc-plugin session`.
 //!
 //! The answer is the `origin` remote of the session's directory, reduced to
-//! `<host>/<path>`. That string is all that leaves the machine: a remote that
+//! `github.com/<owner>/<name>`. That string is all that leaves the machine: a remote that
 //! cannot be reduced to it is not sent in part, and no reason given here holds
 //! the URL, because a URL may hold a token.
 
@@ -18,7 +18,7 @@ const MAX_REPOSITORY_BYTES: usize = 500;
 /// The repository of a session.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Origin {
-    /// `<host>/<path>`, in the form the gateway accepts.
+    /// `github.com/<owner>/<name>`, in the form the gateway accepts.
     Repository(String),
     /// No repository can be named, and why.
     Unidentified(&'static str),
@@ -61,64 +61,72 @@ pub(crate) async fn origin_of(cwd: Option<&Path>) -> Origin {
     if !output.status.success() {
         return Origin::Unidentified("git reported none");
     }
-    std::str::from_utf8(&output.stdout)
-        .ok()
+    match std::str::from_utf8(&output.stdout)
+        .map_err(|_| NOT_HOSTED)
         .and_then(parse_origin)
-        .map_or(
-            Origin::Unidentified("origin is not a hosted repository URL"),
-            Origin::Repository,
-        )
+    {
+        Ok(repository) => Origin::Repository(repository),
+        Err(reason) => Origin::Unidentified(reason),
+    }
 }
 
-/// Reduce a remote URL to `<host>/<path>`, without scheme, user, password and
-/// port. `None` for everything that is not the address of a hosted repository;
-/// nothing is guessed from such a value.
-fn parse_origin(url: &str) -> Option<String> {
+/// The only host whose repositories the gateway links to blueprints.
+const GITHUB_HOST: &str = "github.com";
+
+const NOT_HOSTED: &str = "origin is not a hosted repository URL";
+const NOT_GITHUB: &str = "origin is not on github.com";
+const NOT_OWNER_AND_NAME: &str = "origin does not name a GitHub repository as owner/name";
+
+/// Reduce a remote URL to `github.com/<owner>/<name>`, or say why it cannot be.
+/// Nothing is guessed, and the reason never holds a part of the URL.
+///
+/// Remotes on other hosts are refused: the gateway cannot match them, and their
+/// path is often a directory on a server, with a user name in it.
+fn parse_origin(url: &str) -> Result<String, &'static str> {
     let url = url.strip_suffix('\n').unwrap_or(url);
     let url = url.strip_suffix('\r').unwrap_or(url);
 
-    let (host, path) = match url.split_once("://") {
-        Some((scheme, rest)) => {
-            if !["https", "http", "ssh", "git"]
-                .iter()
-                .any(|known| scheme.eq_ignore_ascii_case(known))
-            {
-                return None;
-            }
-            let (authority, path) = rest.split_once('/')?;
-            let host = without_user(authority);
-            let host = match host.rsplit_once(':') {
-                Some((host, port))
-                    if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) =>
-                {
-                    host
-                }
-                _ => host,
-            };
-            (host, path)
-        }
-        // `[user@]host:path`, with the colon before any slash.
-        None => {
-            let (authority, path) = url.split_once(':')?;
-            let host = without_user(authority);
-            // `x/y:z`, `C:/x/repo` and `file:/x/repo` are local paths.
-            if authority.contains('/') || host.len() < 2 || host.eq_ignore_ascii_case("file") {
-                return None;
-            }
-            (host, path)
-        }
-    };
-
-    let host = host.to_ascii_lowercase();
-    let host = match host.as_str() {
-        "ssh.github.com" | "www.github.com" => "github.com",
-        other => other,
-    };
+    let (host, path) = split_url(url).ok_or(NOT_HOSTED)?;
+    if ![GITHUB_HOST, "ssh.github.com", "www.github.com"]
+        .iter()
+        .any(|known| host.eq_ignore_ascii_case(known))
+    {
+        return Err(NOT_GITHUB);
+    }
     let path = path.trim_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
+    let repository = format!("{GITHUB_HOST}/{path}");
+    if is_owner_and_name(path) && repository.len() <= MAX_REPOSITORY_BYTES {
+        Ok(repository)
+    } else {
+        Err(NOT_OWNER_AND_NAME)
+    }
+}
 
-    let repository = format!("{host}/{path}");
-    is_accepted(&repository).then_some(repository)
+/// Host and path of a URL, without scheme, user, password and port. `None` for
+/// a local path and for a scheme that is not one of a hosted repository.
+fn split_url(url: &str) -> Option<(&str, &str)> {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        // `[user@]host:path`, with the colon before any slash.
+        let (authority, path) = url.split_once(':')?;
+        let host = without_user(authority);
+        // `x/y:z`, `C:/x/repo` and `file:/x/repo` are local paths.
+        let local = authority.contains('/') || host.len() < 2 || host.eq_ignore_ascii_case("file");
+        return (!local).then_some((host, path));
+    };
+    if !["https", "http", "ssh", "git"]
+        .iter()
+        .any(|known| scheme.eq_ignore_ascii_case(known))
+    {
+        return None;
+    }
+    let (authority, path) = rest.split_once('/')?;
+    let host = without_user(authority);
+    let host = match host.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => host,
+        _ => host,
+    };
+    Some((host, path))
 }
 
 /// Everything after the last `@`: a user name or token may hold one itself.
@@ -128,29 +136,40 @@ fn without_user(authority: &str) -> &str {
         .map_or(authority, |(_, host)| host)
 }
 
-/// The grammar of `repository` in the gateway's `/v1/cc/session`, which
-/// refuses everything else: a host without port, and two or more segments.
-fn is_accepted(repository: &str) -> bool {
-    let only = |part: &str, extra: &str| {
-        !part.is_empty()
-            && part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
-    };
-    let Some((host, path)) = repository.split_once('/') else {
-        return false;
-    };
-    repository.len() <= MAX_REPOSITORY_BYTES
-        && only(host, ".-")
-        && path.contains('/')
-        && path
-            .split('/')
-            .all(|segment| only(segment, "._-~+") && segment != "." && segment != "..")
+/// Exactly two segments, of the characters GitHub allows in names. Stricter
+/// than the gateway, which also takes `~`, `+` and more segments.
+fn is_owner_and_name(path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').collect();
+    segments.len() == 2
+        && segments.iter().all(|segment| {
+            !matches!(*segment, "" | "." | "..")
+                && segment
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parsed(url: &str) -> Option<String> {
+        parse_origin(url).ok()
+    }
+
+    #[test]
+    fn the_reason_says_what_is_wrong_without_the_url() {
+        for (url, reason) in [
+            ("/home/alice/r", NOT_HOSTED),
+            ("file:///home/alice/r", NOT_HOSTED),
+            ("git@host.example:/home/alice/r.git", NOT_GITHUB),
+            ("https://gitlab.com/o/r", NOT_GITHUB),
+            ("https://github.com/o/r/x", NOT_OWNER_AND_NAME),
+            ("git@github.com:r", NOT_OWNER_AND_NAME),
+        ] {
+            assert_eq!(parse_origin(url), Err(reason), "{url}");
+        }
+    }
 
     #[test]
     fn every_form_of_a_hosted_url_gives_host_and_path() {
@@ -184,17 +203,9 @@ mod tests {
                 "github.com/Dev916/Mech-Crate",
             ),
             ("https://github.com/o/r.git.git", "github.com/o/r.git"),
-            ("https://github.com/o/._-~+", "github.com/o/._-~+"),
-            // Other hosts keep their name and every segment.
-            ("https://gitlab.com/a/b/c.git", "gitlab.com/a/b/c"),
-            ("git@gitlab.com:o/r.git", "gitlab.com/o/r"),
-            ("git@github-work:o/r.git", "github-work/o/r"),
-            (
-                "https://github.com.example.org/o/r",
-                "github.com.example.org/o/r",
-            ),
+            ("https://github.com/o-1/._-", "github.com/o-1/._-"),
         ] {
-            assert_eq!(parse_origin(url).as_deref(), Some(repository), "{url:?}");
+            assert_eq!(parsed(url).as_deref(), Some(repository), "{url:?}");
         }
     }
 
@@ -241,6 +252,21 @@ mod tests {
             "https://[::1]/o/r",
             "git@[::1]:o/r",
             "git@git_hub.com:o/r",
+            // Exactly owner and name on GitHub, which has neither `~` nor `+`.
+            "https://github.com/a/b/c",
+            "ssh://git@github.com/home/alice/r",
+            "git@github.com:~alice/r",
+            "https://github.com/o/r+x",
+            // Other hosts: their path may be a directory with a user name.
+            "https://gitlab.com/a/b/c.git",
+            "git@gitlab.com:o/r.git",
+            "git@github-work:o/r.git",
+            "https://github.com.example.org/o/r",
+            "https://github.com./o/r",
+            "git@host.example:/home/alice/r.git",
+            "host.example:~alice/r.git",
+            "alice@host.example:/Users/alice/code/r",
+            "ssh://host.example/home/alice/r",
             // Anything that may carry more than a name.
             "https://github.com/o/r?token=x",
             "https://github.com/o/r#x",
@@ -255,7 +281,7 @@ mod tests {
             "user:secret@github.com:o/r",
             "user:se/cret@github.com:o/r",
         ] {
-            assert_eq!(parse_origin(url), None, "{url:?}");
+            assert_eq!(parsed(url), None, "{url:?}");
         }
     }
 
@@ -263,7 +289,7 @@ mod tests {
     fn the_size_limit_is_that_of_the_gateway() {
         let of_len = |len: usize| {
             let name = "r".repeat(len - "github.com/o/".len());
-            parse_origin(&format!("git@github.com:o/{name}.git"))
+            parsed(&format!("git@github.com:o/{name}.git"))
         };
         assert_eq!(of_len(500).map(|r| r.len()), Some(500));
         assert_eq!(of_len(501), None);
