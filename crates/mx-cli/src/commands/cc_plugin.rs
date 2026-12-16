@@ -610,11 +610,14 @@ struct Selection {
     omitted: Omitted,
 }
 
-/// Attached blueprints that were not sent, by reason.
-#[derive(Debug, serde::Deserialize)]
+/// Attached blueprints that were not sent, by reason. A reason the gateway does
+/// not report counts as zero, so the others can still be explained.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
 struct Omitted {
     other_repository: u64,
     no_repository_link: u64,
+    no_content: u64,
     no_room: u64,
 }
 
@@ -659,7 +662,9 @@ fn explain_empty(origin: &Origin, selection: &Selection) -> String {
         ("matched", _) if omitted.no_room > 0 => {
             "the linked blueprint does not fit into the context limit".to_string()
         }
-        ("matched", _) => "the linked blueprint has no usable content".to_string(),
+        ("matched", _) if omitted.no_content > 0 => {
+            "the linked blueprint has no usable content".to_string()
+        }
         _ => "the gateway sent none".to_string(),
     };
     format!("no Unyform context for {repository}: {reason}")
@@ -1586,9 +1591,26 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_counter_does_not_cost_the_explanation() {
+        let selection: Selection = serde_json::from_value(json!({
+            "repository": "matched",
+            "attached": 1,
+            "omitted": { "no_content": 1, "a_later_reason": 2 },
+        }))
+        .expect("the known counters are enough");
+        assert_eq!(
+            explain_empty(
+                &Origin::Repository("github.com/o/r".to_string()),
+                &selection
+            ),
+            "no Unyform context for github.com/o/r: the linked blueprint has no usable content"
+        );
+    }
+
+    #[test]
     fn an_empty_block_is_explained_for_every_outcome() {
         let named = Origin::Repository("github.com/o/r".to_string());
-        let line = |origin: &Origin, outcome: &str, attached, omitted: [u64; 3]| {
+        let line = |origin: &Origin, outcome: &str, attached, omitted: [u64; 4]| {
             explain_empty(
                 origin,
                 &Selection {
@@ -1597,21 +1619,24 @@ mod tests {
                     omitted: Omitted {
                         other_repository: omitted[0],
                         no_repository_link: omitted[1],
-                        no_room: omitted[2],
+                        no_content: omitted[2],
+                        no_room: omitted[3],
                     },
                 },
             )
         };
         for (outcome, attached, omitted, reason) in [
-            ("unmatched", 3, [1, 2, 0], "none of the 3 attached blueprints is linked to this repository (1 belongs to another repository, 2 have no known repository)"),
-            ("unmatched", 1, [1, 0, 0], "the attached blueprint is not linked to this repository (1 belongs to another repository)"),
-            ("unmatched", 2, [0, 0, 0], "none of the 2 attached blueprints is linked to this repository"),
-            ("unmatched", 0, [0, 0, 0], "no blueprints are attached"),
-            ("unusable", 0, [0, 0, 0], "the gateway did not accept the repository name"),
-            ("matched", 1, [0, 0, 0], "the linked blueprint has no usable content"),
-            ("matched", 1, [0, 0, 1], "the linked blueprint does not fit into the context limit"),
+            ("unmatched", 3, [1, 2, 0, 0], "none of the 3 attached blueprints is linked to this repository (1 belongs to another repository, 2 have no known repository)"),
+            ("unmatched", 1, [1, 0, 0, 0], "the attached blueprint is not linked to this repository (1 belongs to another repository)"),
+            ("unmatched", 2, [0, 0, 0, 0], "none of the 2 attached blueprints is linked to this repository"),
+            ("unmatched", 0, [0, 0, 0, 0], "no blueprints are attached"),
+            ("unusable", 0, [0, 0, 0, 0], "the gateway did not accept the repository name"),
+            ("matched", 1, [0, 0, 1, 0], "the linked blueprint has no usable content"),
+            ("matched", 1, [0, 0, 0, 1], "the linked blueprint does not fit into the context limit"),
+            // Neither counter explains it, so no reason is made up.
+            ("matched", 1, [0, 0, 0, 0], "the gateway sent none"),
             // An outcome of a later gateway is not repeated to the terminal.
-            ("\u{1b}[31mnew", 1, [0, 0, 0], "the gateway sent none"),
+            ("\u{1b}[31mnew", 1, [0, 0, 0, 0], "the gateway sent none"),
         ] {
             assert_eq!(
                 line(&named, outcome, attached, omitted),
@@ -1623,7 +1648,7 @@ mod tests {
                 &Origin::Unidentified("git reported none"),
                 "not_identified",
                 4,
-                [0, 0, 0]
+                [0, 0, 0, 0]
             ),
             "no Unyform context: this directory has no usable `origin` remote (git reported none)"
         );
