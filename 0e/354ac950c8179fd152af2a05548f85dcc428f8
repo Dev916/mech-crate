@@ -1,0 +1,25 @@
+crates/mx-cli/src/commands/cc_plugin.rs
+  s_7d0b65059b42c0::t_c91d646ad6e456 834
+crates/mx-cli/src/commands/cc_repo.rs
+  s_7d0b65059b42c0::t_caebf63add1321 4,21,64-65,67-70,73-85,89-95,98-104,106-129,139-149,156-173,206,208,255-269,284,292
+crates/mx-cli/tests/cc_plugin_session.rs
+  s_7d0b65059b42c0::t_e62fce2a8666b9 296,298-299,363-393
+docs/unyform/CC_LOCAL_PLUGIN_DESIGN.md
+  s_7d0b65059b42c0::t_39d51beab7ab4d 71,126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.18",
+  "base_commit_sha": "0e354ac950c8179fd152af2a05548f85dcc428f8",
+  "prompts": {},
+  "sessions": {
+    "s_7d0b65059b42c0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbdc7a20-22ba-4d2e-a8ed-899ccbe238f5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dzmitry Afanasenka <38220597+dzmitryafanasenka@users.noreply.github.com>"
+    }
+  }
+}
