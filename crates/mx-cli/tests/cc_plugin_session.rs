@@ -577,6 +577,49 @@ async fn a_hanging_git_and_a_hanging_gateway_end_within_five_seconds() {
     }
 }
 
+/// Otherwise every session start would leave one more process behind.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hanging_git_does_not_outlive_the_hook() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sandbox::new();
+    let server = old_gateway().await;
+    let stub = StubBin::new();
+    let git = stub.dir().join("git");
+    let pid_file = sb.path("git.pid");
+    // `exec` keeps the process id, so the recorded one is that of `sleep`.
+    fs::write(
+        &git,
+        format!(
+            "#!/bin/sh\necho $$ > '{}'\nexec sleep 20\n",
+            pid_file.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+
+    ok(sb
+        .mx(&server.uri())
+        .env("PATH", stub.path_env())
+        .write_stdin(payload(&sb.dir("plain"))));
+    assert_eq!(last_body(&server).await, NONE);
+
+    let pid = fs::read_to_string(&pid_file).expect("the stub ran");
+    let is_running = || {
+        StdCommand::new("kill")
+            .args(["-0", pid.trim()])
+            .stderr(Stdio::null())
+            .status()
+            .expect("run kill")
+            .success()
+    };
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while is_running() {
+        assert!(Instant::now() < deadline, "git {pid} is still running");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn git_is_not_run_without_a_config() {
