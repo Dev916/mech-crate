@@ -7,10 +7,11 @@
 //! gateway API key.
 //!
 //! Hook handlers (called by CC, not humans):
-//!   * **SessionStart → `session`** (Phase 2): resolves blueprints from the
-//!     Unyform SaaS `/v1/cc/session`, prints a `<system-reminder>` block to
-//!     stdout for CC to inject, and records the injected blueprint IDs to a
-//!     per-session state file.
+//!   * **SessionStart → `session`** (Phase 2): tells the Unyform SaaS
+//!     `/v1/cc/session` which repository the session runs in (see `cc_repo`),
+//!     prints the `<system-reminder>` block it answers with to stdout for CC to
+//!     inject, and records the injected blueprint IDs to a per-session state
+//!     file. An empty block is explained on stderr.
 //!   * **Stop → `stop`** (Phase 3b): reads CC's `session_id` from stdin, loads
 //!     that state file, and POSTs the blueprint-injection audit event to
 //!     `/v1/cc/audit` (recorded as a `gateway_usage` row), then removes the
@@ -36,6 +37,8 @@ use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 use console::style;
 use serde_json::{json, Value};
+
+use super::cc_repo::{self, Origin};
 
 /// Command-string marker that identifies hooks installed by `mx cc-plugin
 /// install`. Install + uninstall use this to find their own entries
@@ -160,10 +163,10 @@ impl CcPluginCommand {
                 status(settings.as_deref(), config.as_deref())
             }
             CcPluginSubcommand::Session { config, base_url } => {
-                session_handler(config.as_deref(), base_url.as_deref()).await
+                session_handler(read_hook_stdin(), config.as_deref(), base_url.as_deref()).await
             }
             CcPluginSubcommand::Stop { config, base_url } => {
-                stop_handler(config.as_deref(), base_url.as_deref()).await
+                stop_handler(read_hook_stdin(), config.as_deref(), base_url.as_deref()).await
             }
         }
     }
@@ -593,6 +596,78 @@ pub(crate) struct SessionResult {
     pub(crate) block: String,
     pub(crate) blueprint_ids: Vec<String>,
     pub(crate) blueprint_tokens: u64,
+    /// Why these blueprints and not others. `None` from a gateway that does
+    /// not say, or says it in a shape this version does not know.
+    selection: Option<Selection>,
+}
+
+/// `selection` of a `/v1/cc/session` response.
+#[derive(Debug, serde::Deserialize)]
+struct Selection {
+    /// `unmatched`, `matched`, `unusable`, ...
+    repository: String,
+    attached: u64,
+    omitted: Omitted,
+}
+
+/// Attached blueprints that were not sent, by reason. A reason the gateway does
+/// not report counts as zero, so the others can still be explained.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+struct Omitted {
+    other_repository: u64,
+    no_repository_link: u64,
+    no_content: u64,
+    no_room: u64,
+}
+
+/// One line for the user when the gateway injects nothing: the repository, if
+/// one was identified, and the reason. Holds nothing of the remote's URL but
+/// the name that was sent.
+fn explain_empty(origin: &Origin, selection: &Selection) -> String {
+    let repository = match origin {
+        Origin::Repository(repository) => repository,
+        Origin::Unidentified(reason) => {
+            return format!(
+                "no Unyform context: this directory has no usable `origin` remote ({reason})"
+            )
+        }
+    };
+    let omitted = &selection.omitted;
+    let reason = match (selection.repository.as_str(), selection.attached) {
+        ("unusable", _) => "the gateway did not accept the repository name".to_string(),
+        (_, 0) => "no blueprints are attached".to_string(),
+        ("unmatched", attached) => {
+            let mut parts = Vec::new();
+            match omitted.other_repository {
+                0 => {}
+                1 => parts.push("1 belongs to another repository".to_string()),
+                n => parts.push(format!("{n} belong to other repositories")),
+            }
+            match omitted.no_repository_link {
+                0 => {}
+                1 => parts.push("1 has no known repository".to_string()),
+                n => parts.push(format!("{n} have no known repository")),
+            }
+            let none = match attached {
+                1 => "the attached blueprint is not linked to this repository".to_string(),
+                n => format!("none of the {n} attached blueprints is linked to this repository"),
+            };
+            if parts.is_empty() {
+                none
+            } else {
+                format!("{none} ({})", parts.join(", "))
+            }
+        }
+        ("matched", _) if omitted.no_room > 0 => {
+            "the linked blueprint does not fit into the context limit".to_string()
+        }
+        ("matched", _) if omitted.no_content > 0 => {
+            "the linked blueprint has no usable content".to_string()
+        }
+        _ => "the gateway sent none".to_string(),
+    };
+    format!("no Unyform context for {repository}: {reason}")
 }
 
 fn unix_now() -> u64 {
@@ -607,6 +682,9 @@ fn unix_now() -> u64 {
 /// TTY (manual invocation — don't block waiting for a human to type) or the
 /// payload is absent/unparseable. Always best-effort: a missing payload just
 /// means no session correlation, never an error.
+///
+/// Called where a handler is started, not inside it: it waits until stdin is
+/// closed, and a test inherits a stdin that may never be.
 fn read_hook_stdin() -> Option<Value> {
     use std::io::{IsTerminal, Read};
     if std::io::stdin().is_terminal() {
@@ -669,20 +747,26 @@ fn write_session_state(path: &Path, state: &SessionState) -> Result<()> {
     Ok(())
 }
 
-/// SessionStart hook handler. Reads the cc-plugin auth config, calls
-/// `/v1/cc/session` on the configured SaaS host, prints the returned
-/// `system_reminder_block` to stdout for CC to inject, AND (when CC supplied a
-/// session_id on stdin) records the injected blueprint IDs to a per-session
-/// state file so the Stop hook can report them. Fails soft on every error
+/// SessionStart hook handler. Reads the cc-plugin auth config, asks git for the
+/// session's repository, calls `/v1/cc/session` on the configured SaaS host
+/// with it, prints the returned `system_reminder_block` to stdout for CC to
+/// inject, AND (when CC supplied a session_id on stdin) records the injected
+/// blueprint IDs to a per-session state file so the Stop hook can report them.
+/// Says on stderr why a block is empty. Fails soft on every error
 /// path — CC's hook contract is that anything the SessionStart command writes
 /// to stdout is injected verbatim, so on failure we write nothing and exit 0.
 async fn session_handler(
+    payload: Option<Value>,
     config_path_override: Option<&Path>,
     base_url_override: Option<&str>,
 ) -> Result<()> {
-    // Read CC's hook payload first (cheap, local) so a session_id is available
-    // to correlate the later audit even if the network fetch is slow.
-    let session_id = read_hook_stdin().as_ref().and_then(session_id_from_hook);
+    let session_id = payload.as_ref().and_then(session_id_from_hook);
+    // A `cwd` that is not a string becomes the empty path, which is no
+    // directory: only an absent one means the process directory.
+    let cwd = payload
+        .as_ref()
+        .and_then(|p| p.get("cwd"))
+        .map(|v| Path::new(v.as_str().unwrap_or_default()));
 
     let cfg_path = match resolve_config_path(config_path_override) {
         Ok(p) => p,
@@ -705,12 +789,25 @@ async fn session_handler(
         .map(str::to_string)
         .unwrap_or(cfg.base_url);
 
-    match fetch_session(&base_url, &cfg.api_key).await {
+    let origin = cc_repo::origin_of(cwd).await;
+    // Always said, also when there is none: a request without `repository`
+    // gets the blueprints of every repository.
+    let repository = match &origin {
+        Origin::Repository(repository) => repository,
+        Origin::Unidentified(_) => NO_REPOSITORY,
+    };
+
+    match fetch_session(&base_url, &cfg.api_key, repository).await {
         Ok(result) => {
             if !result.block.is_empty() {
                 // CC injects SessionStart hook stdout into the session preamble
                 // verbatim. `print!` (not `println!`) honors the SaaS framing.
                 print!("{}", result.block);
+            } else if let Some(selection) = &result.selection {
+                eprintln!(
+                    "mx cc-plugin session: {}",
+                    explain_empty(&origin, selection)
+                );
             }
             // Record the injection signal so Stop can audit it. Only when CC
             // gave us a session_id AND something was actually injected.
@@ -734,11 +831,18 @@ async fn session_handler(
     Ok(())
 }
 
-/// POST `/v1/cc/session` and parse the block + blueprint signal. Kept separate
-/// from `session_handler` so tests can drive it against a wiremock stand-in.
+/// Sent as `repository` when none could be identified: the gateway then
+/// injects nothing. It has no `/`, so it can never be a repository.
+const NO_REPOSITORY: &str = "none";
+
+/// POST `/v1/cc/session` and parse the block + blueprint signal. `repository`
+/// is `github.com/<owner>/<name>` or [`NO_REPOSITORY`], and all that is said about the
+/// session. Kept separate from `session_handler` so tests can drive it against
+/// a wiremock stand-in.
 pub(crate) async fn fetch_session(
     base_url: &str,
     api_key: &str,
+    repository: &str,
 ) -> std::result::Result<SessionResult, String> {
     let url = format!("{}/v1/cc/session", base_url.trim_end_matches('/'));
     let client = reqwest::Client::builder()
@@ -753,7 +857,7 @@ pub(crate) async fn fetch_session(
         .post(&url)
         .header("Authorization", format!("Bearer {api_key}"))
         .header("Content-Type", "application/json")
-        .body("{}")
+        .body(json!({ "repository": repository }).to_string())
         .send()
         .await
         .map_err(|e| format!("POST {url}: {e}"))?;
@@ -774,12 +878,17 @@ pub(crate) async fn fetch_session(
         blueprints: Vec<Bp>,
         #[serde(default)]
         estimated_tokens_total: u64,
+        /// Held as any JSON value: it only explains, so a shape this version
+        /// does not know must not cost the session its block.
+        #[serde(default)]
+        selection: Value,
     }
     let parsed: R = resp.json().await.map_err(|e| format!("parse JSON: {e}"))?;
     Ok(SessionResult {
         block: parsed.system_reminder_block,
         blueprint_ids: parsed.blueprints.into_iter().map(|b| b.id).collect(),
         blueprint_tokens: parsed.estimated_tokens_total,
+        selection: serde_json::from_value(parsed.selection).ok(),
     })
 }
 
@@ -887,10 +996,10 @@ pub(crate) struct AuditEvent {
 /// The state file is always removed afterward to keep the sessions dir from
 /// growing unbounded (audit is best-effort telemetry; there is no retry).
 async fn stop_handler(
+    payload: Option<Value>,
     config_path_override: Option<&Path>,
     base_url_override: Option<&str>,
 ) -> Result<()> {
-    let payload = read_hook_stdin();
     let session_id = match payload.as_ref().and_then(session_id_from_hook) {
         Some(s) => s,
         None => {
@@ -1406,7 +1515,7 @@ mod tests {
             .mount(&mock)
             .await;
 
-        let result = fetch_session(&mock.uri(), "uny_gw_test_key")
+        let result = fetch_session(&mock.uri(), "uny_gw_test_key", NO_REPOSITORY)
             .await
             .expect("fetch_session must succeed against the mock");
         assert_eq!(
@@ -1437,7 +1546,7 @@ mod tests {
             .mount(&mock)
             .await;
 
-        let res = fetch_session(&mock.uri(), "uny_gw_bad").await;
+        let res = fetch_session(&mock.uri(), "uny_gw_bad", NO_REPOSITORY).await;
         assert!(res.is_err(), "401 must surface as Err");
         assert!(res.unwrap_err().contains("401"));
     }
@@ -1455,11 +1564,94 @@ mod tests {
             .mount(&mock)
             .await;
 
-        let result = fetch_session(&format!("{}/", mock.uri()), "uny_gw_test")
+        let result = fetch_session(&format!("{}/", mock.uri()), "uny_gw_test", NO_REPOSITORY)
             .await
             .expect("trailing slash must be normalised");
         assert_eq!(result.block, "");
         assert!(result.blueprint_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_selection_of_unknown_shape_does_not_cost_the_block() {
+        for selection in [json!(null), json!("x"), json!({"repository": 5})] {
+            let mock = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "system_reminder_block": "block",
+                    "selection": selection
+                })))
+                .mount(&mock)
+                .await;
+            let result = fetch_session(&mock.uri(), "uny_gw_test", "github.com/o/r")
+                .await
+                .expect("the block is usable");
+            assert_eq!(result.block, "block");
+            assert!(result.selection.is_none());
+        }
+    }
+
+    #[test]
+    fn a_missing_counter_does_not_cost_the_explanation() {
+        let selection: Selection = serde_json::from_value(json!({
+            "repository": "matched",
+            "attached": 1,
+            "omitted": { "no_content": 1, "a_later_reason": 2 },
+        }))
+        .expect("the known counters are enough");
+        assert_eq!(
+            explain_empty(
+                &Origin::Repository("github.com/o/r".to_string()),
+                &selection
+            ),
+            "no Unyform context for github.com/o/r: the linked blueprint has no usable content"
+        );
+    }
+
+    #[test]
+    fn an_empty_block_is_explained_for_every_outcome() {
+        let named = Origin::Repository("github.com/o/r".to_string());
+        let line = |origin: &Origin, outcome: &str, attached, omitted: [u64; 4]| {
+            explain_empty(
+                origin,
+                &Selection {
+                    repository: outcome.to_string(),
+                    attached,
+                    omitted: Omitted {
+                        other_repository: omitted[0],
+                        no_repository_link: omitted[1],
+                        no_content: omitted[2],
+                        no_room: omitted[3],
+                    },
+                },
+            )
+        };
+        for (outcome, attached, omitted, reason) in [
+            ("unmatched", 3, [1, 2, 0, 0], "none of the 3 attached blueprints is linked to this repository (1 belongs to another repository, 2 have no known repository)"),
+            ("unmatched", 1, [1, 0, 0, 0], "the attached blueprint is not linked to this repository (1 belongs to another repository)"),
+            ("unmatched", 2, [0, 0, 0, 0], "none of the 2 attached blueprints is linked to this repository"),
+            ("unmatched", 0, [0, 0, 0, 0], "no blueprints are attached"),
+            ("unusable", 0, [0, 0, 0, 0], "the gateway did not accept the repository name"),
+            ("matched", 1, [0, 0, 1, 0], "the linked blueprint has no usable content"),
+            ("matched", 1, [0, 0, 0, 1], "the linked blueprint does not fit into the context limit"),
+            // Neither counter explains it, so no reason is made up.
+            ("matched", 1, [0, 0, 0, 0], "the gateway sent none"),
+            // An outcome of a later gateway is not repeated to the terminal.
+            ("\u{1b}[31mnew", 1, [0, 0, 0, 0], "the gateway sent none"),
+        ] {
+            assert_eq!(
+                line(&named, outcome, attached, omitted),
+                format!("no Unyform context for github.com/o/r: {reason}")
+            );
+        }
+        assert_eq!(
+            line(
+                &Origin::Unidentified("git reported none"),
+                "not_identified",
+                4,
+                [0, 0, 0, 0]
+            ),
+            "no Unyform context: this directory has no usable `origin` remote (git reported none)"
+        );
     }
 
     #[tokio::test]
@@ -1475,7 +1667,7 @@ mod tests {
                 .as_nanos()
         ));
         let _ = fs::remove_file(&nonexistent);
-        let res = session_handler(Some(&nonexistent), None).await;
+        let res = session_handler(None, Some(&nonexistent), None).await;
         assert!(res.is_ok(), "missing config must NOT propagate as an error");
     }
 
@@ -1693,8 +1885,7 @@ mod tests {
 
     #[tokio::test]
     async fn stop_handler_is_noop_without_session_or_state() {
-        // No stdin payload (test harness stdin isn't a hook payload) → handler
-        // must return Ok without touching the network. Config exists but there
+        // No payload → handler must return Ok without touching the network. Config exists but there
         // is no session_id, so it exits early.
         let cfg_path = temp_config_path();
         let _ = fs::remove_file(&cfg_path);
@@ -1706,7 +1897,7 @@ mod tests {
             },
         )
         .unwrap();
-        let res = stop_handler(Some(&cfg_path), None).await;
+        let res = stop_handler(None, Some(&cfg_path), None).await;
         assert!(
             res.is_ok(),
             "stop must fail soft when there's nothing to audit"
