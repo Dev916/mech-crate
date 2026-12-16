@@ -132,7 +132,14 @@ fn setup_logging(verbose: bool) {
     };
 
     tracing_subscriber::registry()
-        .with(fmt::layer().without_time().with_target(false))
+        // Never stdout: it is a command's output, and for a Claude Code hook
+        // it is what the model reads.
+        .with(
+            fmt::layer()
+                .with_writer(std::io::stderr)
+                .without_time()
+                .with_target(false),
+        )
         .with(filter)
         .init();
 }
