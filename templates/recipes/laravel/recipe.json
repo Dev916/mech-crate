@@ -131,11 +131,12 @@
   "next_steps": [
     "make dev s={{SERVICE_NAME}}  (the first start installs PHP and Node dependencies in the container; allow a few minutes)",
     "make shell s={{SERVICE_NAME}}, then: php artisan migrate",
-    "in the same shell: php artisan make:filament-user"
+    "in the same shell: php artisan make:filament-user, then php artisan admin:verify <email>",
+    "add that address to ADMIN_EMAILS in docker/.config/.env.{{SERVICE_NAME}} and run make dev s={{SERVICE_NAME}} again"
   ],
   
   "notes": [
-    "Admin panel: http://{{DOMAIN}}/admin (in local development any signed-in user gets in; elsewhere only the addresses in ADMIN_EMAILS)",
+    "Admin panel: http://{{DOMAIN}}/admin (only verified addresses listed in ADMIN_EMAILS get in; for the first admin: make:filament-user, add the address to ADMIN_EMAILS, then php artisan admin:verify <email>)",
     "Horizon dashboard: http://{{DOMAIN}}/horizon",
     "Inertia SSR: Run 'php artisan inertia:start-ssr' for SSR",
     "Performance: Swoole serves ~10x more requests/sec than PHP-FPM"

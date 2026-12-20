@@ -7,9 +7,9 @@ return [
     | Admin panel access
     |--------------------------------------------------------------------------
     |
-    | The email addresses allowed into the Filament panel at /admin outside
-    | local development, from ADMIN_EMAILS as a comma-separated list. See
-    | App\Models\User::canAccessPanel().
+    | The email addresses allowed into the Filament panel at /admin, from
+    | ADMIN_EMAILS as a comma-separated list. A listed address must also be
+    | verified. See App\Models\User::canAccessPanel().
     |
     */
 
