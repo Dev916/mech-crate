@@ -41,17 +41,27 @@ class User extends Authenticatable implements FilamentUser
     /**
      * Who may open the admin panel at /admin.
      *
-     * In local development, anyone who is signed in. Everywhere else, only
-     * the addresses listed in ADMIN_EMAILS (comma separated). With none
-     * listed, nobody: registration is open, so an account is not enough.
+     * A user whose address is listed in ADMIN_EMAILS (comma separated) AND
+     * has been verified. Both, in every environment:
+     *
+     * - Listed alone is not enough. Registration is open and an address is
+     *   whatever its owner typed, so anyone could register with, or change
+     *   their email to, a listed address that has no account yet.
+     * - There is no shortcut for local development. A server left on
+     *   APP_ENV=local would otherwise open the panel to every account.
+     *
+     * With no address listed, nobody gets in. To verify the first admin
+     * without a mail server, run `php artisan admin:verify <email>`.
      */
     public function canAccessPanel(Panel $panel): bool
     {
-        if (app()->environment('local')) {
-            return true;
+        if (! $this->hasVerifiedEmail()) {
+            return false;
         }
 
-        return in_array($this->email, config('admin.emails', []), true);
+        $admins = array_map('mb_strtolower', config('admin.emails', []));
+
+        return in_array(mb_strtolower((string) $this->email), $admins, true);
     }
 
     /**
