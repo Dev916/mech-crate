@@ -135,7 +135,7 @@
   ],
   
   "notes": [
-    "Admin panel: http://{{DOMAIN}}/admin",
+    "Admin panel: http://{{DOMAIN}}/admin (in local development any signed-in user gets in; elsewhere only the addresses in ADMIN_EMAILS)",
     "Horizon dashboard: http://{{DOMAIN}}/horizon",
     "Inertia SSR: Run 'php artisan inertia:start-ssr' for SSR",
     "Performance: Swoole serves ~10x more requests/sec than PHP-FPM"
