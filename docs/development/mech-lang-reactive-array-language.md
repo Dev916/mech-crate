@@ -199,15 +199,13 @@ The branch prefix `codex/` and the benchmark repository's statement that it "dis
 
 No primary source supports it. What was checked:
 
-- GitHub search for "anthropic", "claude" and "rattle" across code, issues, pull requests and commits in the `mech-lang` organisation: zero results for all nine queries [21].
-- A full-text search of the `v0.3.5-beta` tree: no match for "anthropic" or "rattle".
+- GitHub search for "anthropic" and "claude" across code, issues, pull requests and commits in the `mech-lang` organisation: zero results for all six queries [21].
+- A full-text search of the `v0.3.5-beta` tree: no match for "anthropic".
 - The Mech blog. The v0.3 post names Anthropic's Claude, Copilot and Codex only as examples of assistants that use a character [23]. The 2025 post mentions Copilot and no Anthropic product [24].
-- Anthropic's side. The `anthropics` GitHub organisation has no fork of or reference to Mech among its repositories, and Rattle's README, related-work list and notices do not mention it.
+- Anthropic's side. The `anthropics` GitHub organisation has no fork of or reference to Mech among its repositories.
 - Montella's faculty page lists no Anthropic affiliation [26].
 
-The one direct contact found runs the other way. On 2026-12-18, in the Hacker News thread about Anthropic's Rattle language, the account `cmontella` wrote: "I like how you went with kebab case, I made a similar choice in my language project Mech ... We actually share many design goals, we should get in touch and compare notes" [25]. No reply from Anthropic staff to that comment was found.
-
-Two coincidences are worth knowing so they are not mistaken for a link. Rattle shipped with a verified zlib on 2026-12-17, and Mech has branches about DEFLATE compression (`codex/mechdeflate-library-release`, `codex/deflate-comparison-results`); the Mech compression experiments are documented from 2026-11-01 [19], before Rattle was public. And both projects publish proofs or bounds about native code; that is a shared research interest, with no shared code or authors found.
+The one direct contact found runs the other way. On 2026-12-18, in a Hacker News thread about a research repository Anthropic had published, the account `cmontella` wrote that he had made a similar naming choice "in my language project Mech" and added: "We actually share many design goals, we should get in touch and compare notes" [25]. No reply from Anthropic staff to that comment was found.
 
 ## 10. Names and dates next to MechCrate
 
